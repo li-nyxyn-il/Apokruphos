@@ -406,10 +406,7 @@ pub fn build(key: TileKey, look: Look, ground: &GroundNow) -> TileMesh {
             samples.push(Sample {
                 height: if sea { 0.0 } else { height },
                 colour,
-                rises: match town {
-                    Some((TownCell::Blocked, storeys)) => storeys as f32 * STOREY,
-                    _ => 0.0,
-                },
+                rises: rise_of(town),
             });
         }
     }
@@ -753,6 +750,18 @@ impl Paint {
         let deep = (-height / 400.0).clamp(0.0, 1.0);
         mix([0.05, 0.20, 0.32], [0.01, 0.05, 0.13], deep)
     }
+}
+
+fn rise_of(town: Option<(TownCell, u32)>) -> f32 {
+    match town {
+        Some((TownCell::Blocked, storeys)) => storeys as f32 * STOREY,
+        _ => 0.0,
+    }
+}
+
+/// How far a building or a wall rises over a cell, in metres.
+pub fn rises(ground: &GroundNow, cell: WorldCell) -> f32 {
+    rise_of(town_cell_of(ground, cell))
 }
 
 /// What a town makes of a cell, and how many storeys stand on it.

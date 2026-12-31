@@ -7,7 +7,7 @@ use bevy_egui::egui;
 use varif_core::{biome_of, is_water, ChunkCoord, MapCell, Water, WorldCell, CHUNK_SIZE};
 
 use super::camera::{cell_point, cell_under, ViewCamera, CELL};
-use super::{length, level_for, WorldView, MILE};
+use super::{length, level_for, Tool, WorldView, MILE};
 use crate::editor::terrain_mode::{GroundNow, Session};
 use crate::editor::world_map;
 use crate::editor::world_mode::WorldMode;
@@ -65,7 +65,7 @@ pub fn place_marks(world: &WorldMode, session: &Session) -> Vec<PlaceMark> {
 /// The lines laid on the ground, kept while the view stands still.
 #[derive(Default)]
 pub struct Marks {
-    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show, usize, Water)>,
+    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show, [usize; 2], Water)>,
     roads: Vec<Vec<egui::Pos2>>,
     rivers: Vec<Vec<egui::Pos2>>,
     towns: Vec<Vec<egui::Pos2>>,
@@ -83,7 +83,18 @@ pub(super) struct Drape<'a> {
 
 impl Drape<'_> {
     pub(super) fn point(&self, at: DVec2) -> Option<egui::Pos2> {
-        let metres = self.ground.metres(cell_under(at), self.level);
+        self.raised(at, 0.0)
+    }
+
+    /// Metres of ground to a point of the screen, at the middle of the view.
+    pub(super) fn metres_per_pixel(&self) -> f64 {
+        let tall = f64::from(self.rect.height());
+        self.camera.metres_per_pixel(self.camera.distance, tall)
+    }
+
+    /// A point so many metres above the ground.
+    pub(super) fn raised(&self, at: DVec2, up: f64) -> Option<egui::Pos2> {
+        let metres = self.ground.metres(cell_under(at), self.level) + up as f32;
         let high = f64::from(metres).max(0.0) * self.tall;
         let share = self.camera.project(DVec3::new(at.x, high, at.y))?;
         // Far off the picture is as good as behind it, and safe to draw to.
@@ -187,10 +198,12 @@ pub fn paint(
         level: level_for(&camera),
         rect,
     };
-    // The roads are shared, and changing one makes a new set of them.
+    // The roads are shared, and changing one makes a new set of them. So are
+    // the towns.
     let roads = std::sync::Arc::as_ptr(&session.roads) as usize;
+    let laid = [roads, std::sync::Arc::as_ptr(&session.stamps) as usize];
     let water = ground.maps.water.clone();
-    let from = Some((camera, view.drawn_tall, rect, view.show, roads, water));
+    let from = Some((camera, view.drawn_tall, rect, view.show, laid, water));
     if view.marks.drawn_from != from {
         view.marks = Marks {
             drawn_from: from,
@@ -219,6 +232,9 @@ pub fn paint(
 
     view.roads.paint(painter, &drape, view.hover);
     view.water.paint(painter, &drape, view.hover);
+    if view.tool == Tool::Towns {
+        view.towns.paint(painter, &drape, world, view.hover);
+    }
 
     if view.show.places {
         names(painter, &drape, &place_marks(world, session));

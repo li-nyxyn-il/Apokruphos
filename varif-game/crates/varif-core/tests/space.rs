@@ -106,5 +106,5 @@ fn every_town_stands_in_its_places_map_cell() {
             laid_at: (1226, 1162),
         }]
     );
-    assert!(warnings[0].to_string().contains("times 744"));
+    assert!(warnings[0].to_string().contains("744 cells"));
 }
