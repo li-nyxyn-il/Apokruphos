@@ -17,6 +17,10 @@ pub const EDITS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/edits.rs"
 /// The overlay map, `data/world/maps/overlay.png`, if the data has one.
 pub const OVERLAY: Option<&[u8]> = include!(concat!(env!("OUT_DIR"), "/overlay.rs"));
 
+/// The gorges and buttes, `data/world/maps/landforms.ron`, if the data has
+/// them.
+pub const LANDFORMS: Option<&str> = include!(concat!(env!("OUT_DIR"), "/landforms.rs"));
+
 /// The height map, `data/world/maps/height.png`, as
 /// [`crate::maps::HeightMap::from_packed`] reads it. Only the web build has
 /// it, where a third of the PNG's size is worth a longer read; the desktop

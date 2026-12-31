@@ -313,7 +313,8 @@ fn done_when_you_can_pan_the_neck_and_pick_a_place_as_today() {
 
     let place_count = untouched.places.len();
     assert_eq!(count::<StrategyPlaceToken>(&mut app), place_count);
-    assert_eq!(count::<StrategyRoadMesh>(&mut app), 1);
+    // One ribbon of the roads, and one of the rivers.
+    assert_eq!(count::<StrategyRoadMesh>(&mut app), 2);
     assert_eq!(count::<StrategyPartyToken>(&mut app), 1);
     assert_eq!(count::<StrategyTerrain>(&mut app), 1);
 

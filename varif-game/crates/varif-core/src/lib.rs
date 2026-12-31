@@ -53,6 +53,7 @@ pub mod ids;
 pub mod interpret;
 pub mod journal;
 pub mod knowledge;
+pub mod landforms;
 pub mod law;
 pub mod layout;
 pub mod library;
@@ -213,6 +214,7 @@ pub use ids::{PersonId, PlaceId, SiteId};
 pub use interpret::{Understanding, TALK_LEVEL};
 pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
+pub use landforms::Landforms;
 pub use law::{LawChoice, Sentence, Stop, StopStage};
 pub use library::{
     scholar_needs, text_book, Library, ScholarSteps, Text, TextBook, TextId, SCHOLAR_ATTITUDE,
@@ -270,11 +272,11 @@ pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
 };
-pub use road_raster::{road_end, gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
 pub use road_path::{
     crossed, downhill_way, easy_ground, lay_by_hand, line_distance, stretches, walkable_way,
     OnTheWay, RoadGround,
 };
+pub use road_raster::{road_end, gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,

@@ -37,6 +37,7 @@ fn steep_maps() -> WorldMaps {
         overlay: None,
         edits: varif_core::TerrainEdits::new(),
         water: Default::default(),
+        landforms: Default::default(),
     }
 }
 

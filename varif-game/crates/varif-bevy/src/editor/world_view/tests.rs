@@ -392,7 +392,8 @@ fn rivers_and_lakes_are_drawn_on_the_ground() {
     let wet = |opened: &Opened, cell| varif_core::is_water(cell, &session(opened).ground().maps);
     assert!(wet(&opened, source) && wet(&opened, mouth));
     let middle = {
-        let course = &opened.world.doc.world().water.rivers[0].course;
+        // After the rivers the world already has.
+        let course = &opened.world.doc.world().water.rivers.last().unwrap().course;
         course[course.len() / 2]
     };
 
@@ -402,7 +403,7 @@ fn rivers_and_lakes_are_drawn_on_the_ground() {
     click_water(&mut opened, middle.cell, false);
     assert_ne!(settle_water(&mut opened), river);
     let rivers = opened.world.doc.world().water.rivers.clone();
-    let end = rivers[1].course.last().unwrap();
+    let end = rivers.last().unwrap().course.last().unwrap();
     assert!((middle.level - 1..=middle.level).contains(&end.level));
 
     // A shore of three corners, closed on the first.
