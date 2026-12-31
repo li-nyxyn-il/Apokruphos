@@ -1,9 +1,10 @@
-// TEMPORARY full-world biome map by Iyve (27 Dec 2026), on the same 4x
-// grid as height.png. Assigned by elevation from the approved biome
-// colours: sea and unpainted land #07080E, Shentzlia #D7CB75, Upper
-// Shentz #A7A391, and Vin and Vonelhyl high country #B8BCC5. The high
-// country is a mountain biome, so the generator lays full macro relief
-// over it. Casimir's painted biome map replaces this file.
+// TEMPORARY full-world biome map by Iyve (30 Dec 2026), on the same 4x
+// grid as height.png and built on the 27 Dec height map. All 12 regional
+// biomes of biome_table.ron. Placeholder straight edges around Yhlmahn,
+// Koloudian, Vin and Vonelhyl and the Ptormyk valley; the Aphlora/Maphlia
+// line is approximate. Upper Shentz is the northern half of the Atzhaim
+// basin and Lower Shentz (Shentzlia) the southern half. Casimir's painted
+// biome map replaces this file.
 (
     scale: Some(4),
     offset: (0, 0),

@@ -288,12 +288,20 @@ fn the_same_seed_gives_the_same_props_and_another_seed_others() {
     let roads = RoadNet::of(&file);
     let t = table();
     let stamps = Stamps::of(192, &file, &maps);
-    // Only chunks the placeholder maps cover have props to compare.
+    // Only chunks that grow props can show that another seed changes them.
+    // Yhlmahn and Kamlor have none, and Sthepenhall now stands in Yhlmahn.
     let coords: Vec<ChunkCoord> = sample_chunks(&stamps, &roads)
         .into_iter()
-        .filter(|c| maps.biome_at(c.cell(0, 0)).is_some())
+        .filter(|&c| {
+            maps.biome_at(c.cell(0, 0)).is_some() && {
+                let chunk = generate_world_chunk(c, &maps, &roads, &stamps, &t);
+                (0..CHUNK_SIZE as u32)
+                    .any(|y| (0..CHUNK_SIZE as u32).any(|x| chunk.prop(x, y).is_some()))
+            }
+        })
         .take(40)
         .collect();
+    assert!(coords.len() >= 5, "only {} chunks with props", coords.len());
     let digests = |stamps: &Stamps| -> Vec<u64> {
         coords
             .iter()
@@ -336,7 +344,7 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
     let maps = placeholder_maps();
     let t = table();
     let biomes = BiomeTable::from_text(TABLE).unwrap();
-    // Upper Shentz is on the temporary elevation map, and each of its
+    // Upper Shentz is on the temporary biome map, and each of its
     // scatter rules names a different prop. Shentzlia's koniphyr rules
     // share a prop across height bands, so they cannot be counted apart
     // with one metres value.

@@ -54,7 +54,9 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
         for herd in &herds {
             let animals = herd.animals();
             let share = animals.len() * 100 / usize::from(herd.size);
-            assert!((40..=170).contains(&share), "{} of {herd:?}", animals.len());
+            // Small herds after the 31 Dec tuning can stand a little under
+            // half their number; the lattice keeps about half its places.
+            assert!((30..=170).contains(&share), "{} of {herd:?}", animals.len());
             *kinds.entry(herd.mob.to_string()).or_default() += animals.len();
             let nearest = (animals.iter())
                 .flat_map(|&at| gen.stamps.stamps.iter().map(move |s| (s, at)))
@@ -64,9 +66,11 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
         }
         seen += &format!("{herds:?}");
     }
-    assert!(kinds["bison"] > 1_000, "{kinds:?}");
+    // V2 paints Sthepenhall in Yhlmahn, which has no wild herds, and the
+    // 31 Dec tables hold fewer bison, so the slice towns see hundreds.
+    assert!(kinds["bison"] > 200, "{kinds:?}");
     assert!(kinds["sheep"] > 20, "{kinds:?}");
-    assert_eq!(fnv1a(seen.as_bytes()), 94_365_329_288_631_716);
+    assert_eq!(fnv1a(seen.as_bytes()), 12_307_889_913_176_770_181);
 }
 
 /// A herd is one herd whoever looks for it, and grazes on without a jump from
@@ -74,7 +78,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
 #[test]
 fn a_herd_moves_slowly_and_is_the_same_from_anywhere() {
     let (_, gen) = world_and_ground();
-    let (at, herds) = round(&gen, 0, "sthepenhall");
+    let (at, herds) = round(&gen, 0, "yhlgrym");
     let herd = herds
         .iter()
         .find(|h| is_wild(h))
@@ -101,7 +105,7 @@ fn a_herd_moves_slowly_and_is_the_same_from_anywhere() {
 #[test]
 fn the_party_hunts_from_a_great_herd_in_sight() {
     let (mut world, gen) = world_and_ground();
-    let (_, herds) = round(&gen, world.absolute_minute(), "sthepenhall");
+    let (_, herds) = round(&gen, world.absolute_minute(), "yhlgrym");
     let herd = herds.iter().find(|h| is_wild(h)).unwrap();
     let edge = herd.cell_of(herd.animals()[0]);
     let [from, to] = ["yhlgrym", "atzhaim"].map(|key| world.find_place(key).unwrap());
