@@ -166,6 +166,7 @@ pub(crate) fn use_strategy_gestures(
                     pin.set_if_neq(SelectedPin(picked));
                 }
             }
+            PointerGesture::RightTap { .. } => {}
             PointerGesture::Drag { by } => {
                 // The map follows the finger, so the camera centre moves the opposite way.
                 let moved = -by * to_canvas * scale;

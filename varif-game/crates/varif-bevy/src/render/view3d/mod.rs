@@ -76,6 +76,7 @@ pub mod local_lights;
 pub mod look;
 pub mod mob_model;
 pub mod models;
+pub mod orders;
 pub(crate) mod params;
 pub mod party_model;
 pub mod plants;
@@ -255,7 +256,7 @@ impl Plugin for View3dPlugin {
                             .chain(),
                         (
                             tactical::draw_stand_ins,
-                            skirmish::draw_the_fight,
+                            (skirmish::draw_the_fight, orders::draw_the_orders).chain(),
                             (
                                 fight_tags::hang_the_tags,
                                 fight_tags::mark_the_locked,
@@ -314,7 +315,7 @@ impl Plugin for View3dPlugin {
             )
             .add_systems(
                 Update,
-                skirmish::follow_the_clicked
+                orders::point_while_paused
                     .in_set(GameSet::Input)
                     .after(crate::input::read_pointer),
             );

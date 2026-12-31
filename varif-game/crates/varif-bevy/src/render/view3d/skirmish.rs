@@ -17,7 +17,8 @@
 //! - **The free camera.** Pausing brings the view out over the player
 //!   ([`FreeCamera`]). WASD fly it, E and Q raise and lower it, the right
 //!   button or mouse look turn it, and the wheel goes nearer and farther.
-//!   A click on someone follows them. Going on brings it back.
+//!   A click on someone follows them ([`super::orders`]). Going on brings it
+//!   back.
 //!
 //! PLACEHOLDER shapes: Casimir's models replace them. Everything here only
 //! reads the fight.
@@ -35,21 +36,20 @@ use varif_core::{mob, Material, MobId, Season, WorldCell};
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
-use super::params::{CanvasLayout, GroundView, MouseAndKeys};
+use super::params::{GroundView, MouseAndKeys};
 use super::party_model::{facing_rotation, BODY_HEIGHT, SURFACE_ID_PARTY};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode, RigPose};
 use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE};
 use super::surface::SurfaceObjectId;
-use super::tactical::{canvas_point, painted, painted_as, FighterShape, TapScreen, STRUCK_SECONDS};
+use super::tactical::{painted, painted_as, FighterShape, STRUCK_SECONDS};
 use super::terrain::CELL_METRES;
 use super::townsfolk::{person_mesh, spot, PERSON_ID_BASE, SEAT_DROP};
 use crate::game::level::way_pressed;
 use crate::game::skirmish::{cells_of, is_live, sighted, Skirmish};
 use crate::game::GameWorld;
-use crate::input::PointerGesture;
-use crate::render::camera::{CanvasSubPixel, WorldCamera, PERSPECTIVE_FOV_DEGREES};
+use crate::render::camera::PERSPECTIVE_FOV_DEGREES;
 use crate::render::fight::{Blow, FightScreen, Mark, TAKEN as RED};
-use crate::render::hud::{on_panel, INK};
+use crate::render::hud::INK;
 use crate::render::palette::Palette;
 
 /// Seconds the camera takes to come loose, and to come back: quicker, as the
@@ -91,12 +91,9 @@ const DISTANCES: (f32, f32) = (1.0, 60.0);
 const FLY: f32 = 14.0;
 const FLY_FAST: f32 = 3.0;
 /// The height over someone's feet that it looks at, in metres.
-const LOOKS_AT: f32 = 1.1;
+pub(crate) const LOOKS_AT: f32 = 1.1;
 /// How big a hand is, in metres.
 const HAND: f32 = 0.11;
-
-/// How near a click must come to someone to mean them, in logical pixels.
-const CLICK_REACH: f32 = 40.0;
 
 /// How long someone takes to slip aside from a blow that misses, and how far
 /// they go, in metres. PLACEHOLDERS.
@@ -319,7 +316,7 @@ pub(crate) fn draw_the_mark(
 }
 
 /// `at`, in cells from the world's corner, by the cell it is over.
-fn over(at: DVec2) -> super::ground::ViewFocus {
+pub(super) fn over(at: DVec2) -> super::ground::ViewFocus {
     let cell = at.floor();
     spot(
         WorldCell::new(cell.x as i32, cell.y as i32),
@@ -362,7 +359,8 @@ pub(crate) fn steer_free_camera(
     // Where someone is, in metres, and how high their middle.
     let place = |key: ActorKey| {
         let at = skirmish.place(key, live.bodies.get(&key)?.at);
-        let height = feet_height(ground.stream.as_deref()?, &over(at))?;
+        // Level where the ground is not drawn yet, as they are.
+        let height = feet_height(ground.stream.as_deref()?, &over(at)).unwrap_or(0.0);
         Some((at * f64::from(CELL_METRES), height + LOOKS_AT))
     };
     if next.share == 0.0 {
@@ -415,47 +413,6 @@ pub(crate) fn steer_free_camera(
         next.height += (height - next.height) * near;
     }
     free.set_if_neq(next);
-}
-
-/// A click on someone while the fight is paused takes the camera to them.
-pub(crate) fn follow_the_clicked(
-    mut gestures: MessageReader<PointerGesture>,
-    skirmish: Option<Res<Skirmish>>,
-    screen: TapScreen,
-    canvas: (CanvasLayout, Res<CanvasSubPixel>),
-    cameras: Query<&Transform, With<WorldCamera>>,
-    shapes: Query<(&FighterShape, &Transform), Without<WorldCamera>>,
-    mut free: ResMut<FreeCamera>,
-) {
-    let (Ok(window), Ok(camera)) = (screen.windows.single(), cameras.single()) else {
-        return;
-    };
-    let paused = skirmish.is_some_and(|skirmish| skirmish.paused);
-    let scale = window.scale_factor();
-    for gesture in gestures.read() {
-        let PointerGesture::Tap { at } = gesture else {
-            continue;
-        };
-        if !paused || free.share < 1.0 || on_panel(&screen.panels, *at * scale) {
-            continue;
-        }
-        let (layout, slide) = &canvas;
-        let shown = |shape: &Transform| {
-            let middle = shape.translation + Vec3::Y * LOOKS_AT;
-            (camera.forward().dot(middle - camera.translation) > 0.0).then(|| {
-                let fov = PERSPECTIVE_FOV_DEGREES;
-                let on_canvas = canvas_point(middle, layout.size.0, slide.0, fov, camera);
-                (on_canvas * layout.fit.scale as f32 + layout.fit.offset.as_vec2()) / scale
-            })
-        };
-        let nearest = shapes
-            .iter()
-            .filter_map(|(shape, there)| Some((shown(there)?.distance(*at), shape.0)))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, key)) = nearest.filter(|(far, _)| *far <= CLICK_REACH) {
-            free.follows = Some(key);
-        }
-    }
 }
 
 /// What someone holds, as far as it is drawn.

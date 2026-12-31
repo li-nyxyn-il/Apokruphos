@@ -272,38 +272,42 @@ fn fight_at_the_market(live: bool) -> App {
     app
 }
 
+/// The fight in real time that `app` is in.
+fn live(app: &App) -> varif_core::combat::live::Live {
+    let world = &app.world().resource::<GameWorld>().0;
+    world.fight.as_ref().unwrap().live.clone().expect("live")
+}
+
+/// Holds `key` down for `frames`, pressed only in the first.
+fn press_for(app: &mut App, key: KeyCode, frames: u32) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(key);
+    for _ in 0..frames {
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear();
+    }
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.release(key);
+    keys.clear();
+}
+
 /// In real time the player walks and strikes with the world's own keys, and
 /// Space stops it all and lets the camera loose.
 #[test]
 fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     use crate::game::skirmish::{bearing, cells_of};
     use crate::render::view3d::skirmish::FreeCamera;
-    use varif_core::combat::live::{Doing, Live};
+    use varif_core::combat::live::Doing;
     let mut app = fight_at_the_market(true);
-    let live = |app: &App| -> Live {
-        let world = &app.world().resource::<GameWorld>().0;
-        world.fight.as_ref().unwrap().live.clone().expect("live")
-    };
     let me = |app: &App| {
         let live = live(app);
         live.bodies[&live.player.unwrap()]
     };
-    let hold = |app: &mut App, key: KeyCode, frames: u32| {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-        for _ in 0..frames {
-            app.update();
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.clear();
-        }
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.release(key);
-        keys.clear();
-    };
     app.update();
     let began = me(&app).at;
-    hold(&mut app, KeyCode::KeyS, 10);
+    press_for(&mut app, KeyCode::KeyS, 10);
     assert!(
         me(&app).at.distance(began) > 1024,
         "over a cell in a second"
@@ -314,29 +318,91 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     app.update();
     assert!(matches!(me(&app).doing, Doing::Winding { .. }));
 
-    hold(&mut app, KeyCode::Space, 1);
+    press_for(&mut app, KeyCode::Space, 1);
     let stopped = live(&app);
     for _ in 0..10 {
         app.update();
     }
     assert_eq!(live(&app), stopped);
     assert_eq!(app.world().resource::<FreeCamera>().share, 1.0);
-    hold(&mut app, KeyCode::Space, 5);
+    press_for(&mut app, KeyCode::Space, 5);
     assert!(live(&app).tick > stopped.tick);
     assert_eq!(app.world().resource::<FreeCamera>().share, 0.0);
 
     // The view is held on a foe while the player walks past them.
-    hold(&mut app, KeyCode::Tab, 5);
+    press_for(&mut app, KeyCode::Tab, 5);
     let locked = |app: &App| app.world().resource::<Skirmish>().lock;
     let foe = locked(&app).expect("someone to lock onto");
-    hold(&mut app, KeyCode::KeyD, 10);
+    press_for(&mut app, KeyCode::KeyD, 10);
     let cells = |key| cells_of(live(&app).bodies[&key].at);
     let (mine, theirs) = (cells(live(&app).player.unwrap()), cells(foe));
     let yaw = app.world().resource::<CameraRig>().yaw;
     let off = (bearing(mine, theirs) - yaw + 180.0).rem_euclid(360.0) - 180.0;
     assert!(off.abs() < 35.0, "{off} degrees off");
-    hold(&mut app, KeyCode::Tab, 1);
+    press_for(&mut app, KeyCode::Tab, 1);
     assert_eq!(locked(&app), None);
+}
+
+/// The keys and the mouse tell the player's people what to do, and one who is
+/// chosen is told alone.
+#[test]
+fn the_player_tells_their_people_what_to_do_in_a_fight() {
+    use crate::input::PointerGesture;
+    use crate::render::camera::{CanvasFit, CanvasSize, CanvasSubPixel, PERSPECTIVE_FOV_DEGREES};
+    use crate::render::view3d::look::PointerMode;
+    use crate::render::view3d::skirmish::LOOKS_AT;
+    use crate::render::view3d::tactical::{canvas_point, FighterShape};
+    use varif_core::combat::live::Style;
+    let mut app = fight_at_the_market(true);
+    app.update();
+    let friend = {
+        let live = live(&app);
+        let world = &app.world().resource::<GameWorld>().0;
+        let fight = &world.fight.as_ref().unwrap().fight;
+        let mut all = live.bodies.keys().copied();
+        all.find(|key| live.takes_orders(fight, *key)).unwrap()
+    };
+    let orders = |app: &App| live(app).bodies[&friend].orders;
+    assert_eq!(orders(&app).style, Style::Press);
+    press_for(&mut app, KeyCode::Digit3, 1);
+    app.update();
+    assert_eq!(orders(&app).style, Style::Hold);
+    press_for(&mut app, KeyCode::KeyF, 1);
+    app.update();
+    let foe = orders(&app).strike.expect("sent at the foe in view");
+    press_for(&mut app, KeyCode::Digit2, 1);
+    app.update();
+    assert_eq!(
+        (orders(&app).style, orders(&app).strike),
+        (Style::Close, None)
+    );
+
+    press_for(&mut app, KeyCode::Space, 40);
+    assert_eq!(*app.world().resource::<PointerMode>(), PointerMode::Cursor);
+    let mut shapes = app.world_mut().query::<(&FighterShape, &Transform)>();
+    let mut shapes = shapes.iter(app.world());
+    let there = shapes.find(|(shape, _)| shape.0 == foe).unwrap().1;
+    let middle = there.translation + Vec3::Y * LOOKS_AT;
+    let mut cameras = app
+        .world_mut()
+        .query_filtered::<&Transform, With<WorldCamera>>();
+    let camera = *cameras.single(app.world()).unwrap();
+    let size = app.world().resource::<CanvasSize>().0;
+    let slide = app.world().resource::<CanvasSubPixel>().0;
+    let at = canvas_point(middle, size, slide, PERSPECTIVE_FOV_DEGREES, &camera);
+    let fit = *app.world().resource::<CanvasFit>();
+    let at = at * fit.scale as f32 + fit.offset.as_vec2();
+    app.world_mut()
+        .write_message(PointerGesture::RightTap { at });
+    app.update();
+    app.update();
+    assert_eq!(orders(&app).strike, Some(foe));
+
+    // What they were told lasts past the fight, though not whom to go for.
+    press_for(&mut app, KeyCode::KeyG, 1);
+    assert_eq!(app.world().resource::<Skirmish>().chosen, Some(friend));
+    let world = &app.world().resource::<GameWorld>().0;
+    assert_eq!(world.fight_styles.values().next(), Some(&Style::Close));
 }
 
 #[test]

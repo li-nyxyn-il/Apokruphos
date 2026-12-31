@@ -1,7 +1,7 @@
 //! Turning taps and clicks on the fight panel into commands.
 
 use super::*;
-use crate::game::skirmish::Skirmish;
+use varif_core::combat::live::Tell;
 
 /// The cell under `point` in a field box centred on `centre` and `size`
 /// across (both in physical pixels), if any.
@@ -34,9 +34,19 @@ pub(super) struct FightHitBoxes<'w, 's> {
         ),
     >,
     fields: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<FieldBox>>,
+    rows: Query<
+        'w,
+        's,
+        (
+            &'static TimelineRow,
+            &'static ComputedNode,
+            &'static UiGlobalTransform,
+        ),
+    >,
 }
 
-/// A tap presses a button, or plans on the field.
+/// A tap presses a button, or plans on the field. In real time one on a row
+/// chooses whom the player's orders go to: them, or all by the player's own.
 pub(super) fn press_fight(
     mut gestures: MessageReader<PointerGesture>,
     game: Res<GameWorld>,
@@ -50,6 +60,7 @@ pub(super) fn press_fight(
         windows,
         buttons,
         fields,
+        rows,
     } = hit_boxes;
     let Ok(window) = windows.single() else {
         gestures.clear();
@@ -73,9 +84,24 @@ pub(super) fn press_fight(
                     && node.contains_point(**transform, point)
             })
             .map(|(button, ..)| *button);
-        if let (Some(FightButton::LetGo), Some(skirmish)) = (pressed, skirmish.as_mut()) {
-            skirmish.call_off();
-            continue;
+        if let (Moment::Live, Some(skirmish)) = (moment, skirmish.as_mut()) {
+            match pressed {
+                Some(FightButton::LetGo) => skirmish.call_off(),
+                Some(FightButton::Tell(style)) => skirmish.tell(Tell::Fight(style)),
+                Some(_) => {}
+                None => {
+                    let row = rows
+                        .iter()
+                        .find(|(_, node, transform)| node.contains_point(**transform, point));
+                    if let Some((TimelineRow(key), ..)) = row {
+                        let own = player_of(&game.0) == Some(*key);
+                        skirmish.chosen = (!own).then_some(*key);
+                    }
+                }
+            }
+            if !matches!(pressed, Some(FightButton::Pay)) {
+                continue;
+            }
         }
         if let Some(button) = pressed {
             press(button, &game.0, &mut screen, &mut book, &mut commands);
@@ -99,6 +125,11 @@ pub(super) fn press_fight(
             }
         }
     }
+}
+
+/// The player's own fighter in a fight in real time.
+fn player_of(world: &VarifWorld) -> Option<ActorKey> {
+    world.fight.as_ref()?.live.as_ref()?.player
 }
 
 /// What a button does.
@@ -179,7 +210,7 @@ pub fn press_command(
         FightButton::Fate(fate) => {
             return fate_due(world).map(|fighter| Command::ChooseFate { fighter, fate });
         }
-        FightButton::LetGo | FightButton::Skip | FightButton::Faster => {}
+        FightButton::LetGo | FightButton::Tell(_) | FightButton::Skip | FightButton::Faster => {}
     }
     None
 }

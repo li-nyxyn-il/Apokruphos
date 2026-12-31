@@ -50,6 +50,19 @@ impl BlowRules {
     }
 }
 
+/// How far the player's people keep to what they are told ([`super::Style`]),
+/// in cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Keeps {
+    /// From the player, for one who stays close.
+    pub close: u32,
+    /// From their ground, for one who holds it.
+    pub hold: u32,
+    /// From the foes, for one who keeps back.
+    pub back: u32,
+}
+
 /// Walking speed out of 100 while doing each of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +115,7 @@ pub struct CombatRules {
     /// How many of a side press one target at once.
     pub press: usize,
     pub pace: Paces,
+    pub keeps: Keeps,
     /// Ticks of sprinting that cost a point of fatigue.
     pub sprint_ticks: u32,
     /// Ticks of holding a bow drawn that cost a point of fatigue.

@@ -31,6 +31,10 @@
     // Walking speed out of 100 while: running for it, sprinting, winding up
     // or drawing, guarding, and getting the weapon back.
     pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70),
+    // Cells. How far from you your people go when told to stay close, how far
+    // from their ground when told to hold it, and how far off the foes they
+    // stay when told to keep back.
+    keeps: (close: 5, hold: 3, back: 6),
     // Ticks of sprinting that cost a point of fatigue.
     sprint_ticks: 30,
     // Ticks of holding a bow drawn that cost a point of fatigue.

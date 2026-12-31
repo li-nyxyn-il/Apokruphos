@@ -678,6 +678,8 @@ pub fn strategy_hud_text(
         "Click a point in the distance to mark it on your map. Right-drag to look round.\nX or Esc to leave it."
     } else if doing == Doing::Gazing {
         "Click a constellation to pick it, or the sky to look round. T lets an hour pass. N to look down."
+    } else if world.fights_live() && crate::render::fight::anyone_to_tell(world) {
+        "Click to strike, hold right to guard, Shift to run. Tab to lock onto a foe.\nF sends your people at a foe, and G chooses whom you tell. Space to pause. V for view."
     } else if world.fights_live() {
         "Click to strike, hold right to guard, Shift to run. Tab to lock onto a foe.\nSpace to pause. V for view."
     } else if world.fight.is_some() {

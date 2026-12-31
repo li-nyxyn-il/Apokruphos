@@ -33,12 +33,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod ground;
 mod mind;
+mod orders;
 mod rules;
 
 pub(crate) use ground::Reach;
 use ground::{sees, slide, solid};
 pub use ground::{Footing, Spot, Way, CELL};
 use mind::{Act, Mind};
+pub use orders::{Orders, Style, Tell};
 pub use rules::{rules, BlowRules, CombatRules, Handling, Paces, COMBAT_FILE};
 
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -104,8 +106,11 @@ pub struct Body {
     pub handling: Handling,
     /// How far it went in the last tick, in 1024ths of a cell.
     pub went: (i64, i64),
-    /// Where it stood when the fight began.
-    home: Spot,
+    /// Where it stood when the fight began, or was told to stand.
+    pub home: Spot,
+    /// What the player has told them, for one of the player's people.
+    #[serde(default)]
+    pub orders: Orders,
     /// Ticks a press is still remembered.
     pressed: u32,
     /// Ticks a bow has been held drawn, and whether it still is.
@@ -125,6 +130,7 @@ impl Body {
             handling,
             went: (0, 0),
             home: at,
+            orders: Orders::default(),
             pressed: 0,
             held: 0,
             holds: false,
@@ -230,6 +236,7 @@ impl Live {
             self.lose_heart(fight);
         }
         self.notice(fight);
+        self.forget_the_fallen(fight);
         let acts = self.decide(fight, ground);
         self.take_hand(fight, hand);
         for (key, act) in acts {

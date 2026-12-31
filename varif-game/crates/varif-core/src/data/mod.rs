@@ -346,6 +346,7 @@ fn build_world(
         means_owned: true,
         old_horses: BTreeMap::new(),
         stalls: BTreeMap::new(),
+        fight_styles: BTreeMap::new(),
         haunts: Vec::new(),
         next_spirit_id: 0,
         haunt_penalty: 0,

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use varif_core::chunk::BLOCKED;
-use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Way, CELL};
+use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, CELL};
 use varif_core::combat::{
     ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
     FightGrid, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
@@ -234,6 +234,59 @@ fn a_bow_stays_drawn_until_it_is_let_go() {
         matches!(loosed, (Doing::Recovering { .. }, 1)),
         "{loosed:?}"
     );
+}
+
+/// Each of the ways to tell a companion what to do, and where it has them
+/// after some seconds, with a foe standing far off who has seen nobody.
+#[test]
+fn a_companion_does_as_they_are_told() {
+    const FRIEND: ActorKey = ActorKey(2);
+    const FOE: ActorKey = ActorKey(10);
+    let there = cell(0, 9);
+    for (told, stands) in [
+        (vec![Tell::Fight(Style::Press)], cell(12, 0)),
+        (vec![Tell::Fight(Style::Close)], cell(2, 0)),
+        (vec![Tell::Fight(Style::Hold)], cell(2, 0)),
+        (vec![Tell::Fight(Style::Back)], cell(-6, 0)),
+        (vec![Tell::Go(there)], there),
+        (vec![Tell::Go(there), Tell::Strike(FOE)], cell(12, 0)),
+    ] {
+        let (mut fight, _) = against(3, &[(Archetype::Brawler, cell(12, 0))]);
+        let friend = Combatant {
+            key: FRIEND,
+            ..fight.fighters[&PLAYER].clone()
+        };
+        fight.fighters.insert(FRIEND, friend);
+        fight.ai.unaware.insert(FOE);
+        let at = [
+            (PLAYER, cell(0, 0)),
+            (FRIEND, cell(2, 0)),
+            (FOE, cell(12, 0)),
+        ]
+        .map(|(key, at)| (key, (at, Way::EAST)));
+        let mut live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+        for tell in &told {
+            assert!(live.tell(&fight, FRIEND, *tell), "{tell:?}");
+        }
+        for _ in 0..100 {
+            live.tick(
+                &mut fight,
+                &Field::default(),
+                Some(&hand(cell(0, 0), Way::EAST)),
+            );
+        }
+        let off = live.bodies[&FRIEND].at.distance(stands);
+        assert!(off < 4 * CELL, "{told:?}: {} cells off", off / CELL);
+        assert!(
+            !live.tell(&fight, PLAYER, told[0]),
+            "nobody tells the player"
+        );
+        assert!(!live.tell(&fight, FOE, told[0]));
+        // A foe who is down is nobody's to strike any more.
+        fight.fighters.get_mut(&FOE).unwrap().standing = Standing::Downed;
+        live.tick(&mut fight, &Field::default(), None);
+        assert_eq!(live.bodies[&FRIEND].orders.strike, None);
+    }
 }
 
 #[test]

@@ -508,6 +508,10 @@ pub struct World {
     /// Someone not here has a full stall.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stalls: BTreeMap<PersonId, crate::trade::Stall>,
+    /// How each of the player's people fights until told otherwise. Someone
+    /// not here presses on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fight_styles: BTreeMap<PersonId, crate::combat::live::Style>,
     /// The spirits haunting the player, one record each (combat spec 9.1,
     /// C8). See [`crate::combat::Haunt`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
