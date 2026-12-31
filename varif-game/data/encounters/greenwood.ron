@@ -12,7 +12,7 @@ EncounterTable(
     // PLACEHOLDER: how often a square of about a kilometre holds a great
     // herd, and how many are in it (Casimir, 30 Dec 2026).
     herds: [
-        (mob: "deer", chance: 12, size: (12, 30)),
+        (mob: "deer", chance: 3, size: (8, 20)),
     ],
     entries: [
         (mob: "deer", weight: 26),

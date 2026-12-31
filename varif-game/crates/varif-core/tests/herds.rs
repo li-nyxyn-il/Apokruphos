@@ -66,7 +66,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
     }
     assert!(kinds["bison"] > 1_000, "{kinds:?}");
     assert!(kinds["sheep"] > 20, "{kinds:?}");
-    assert_eq!(fnv1a(seen.as_bytes()), 6_260_758_278_345_394_147);
+    assert_eq!(fnv1a(seen.as_bytes()), 94_365_329_288_631_716);
 }
 
 /// A herd is one herd whoever looks for it, and grazes on without a jump from

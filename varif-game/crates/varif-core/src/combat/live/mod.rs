@@ -757,13 +757,20 @@ impl Live {
         if blows.attacked.is_empty() {
             return;
         }
+        let mut hurt = Vec::new();
         for event in events.iter() {
             if let CombatEvent::AttackResolved {
-                attacker, target, ..
+                attacker,
+                target,
+                damage,
+                ..
             } = event
             {
                 if let Some(body) = self.bodies.get_mut(target) {
                     body.mind.struck_by(*attacker);
+                }
+                if *damage > 0 {
+                    hurt.push((*target, *attacker));
                 }
             }
         }
@@ -771,6 +778,18 @@ impl Live {
             self.wake(fight);
         }
         self.shaken(fight, events);
+        // An animal that ran turns on the one who hurt it there and then,
+        // not when the round is over.
+        for (key, by) in hurt {
+            let Some(me) = fight.fighter(key).filter(|f| f.is_up()).cloned() else {
+                continue;
+            };
+            if fight.ai.provoke(&me) {
+                if let Some(body) = self.bodies.get_mut(&key) {
+                    body.mind.turn_on(by);
+                }
+            }
+        }
         for &key in &blows.attacked {
             let Some(me) = fight.fighter(key).filter(|f| f.is_up()) else {
                 continue;

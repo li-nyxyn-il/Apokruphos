@@ -10,7 +10,7 @@
 use super::super::planner::health_band;
 use super::ground::{heading, walks_straight};
 use super::*;
-use crate::combat::{ArchetypeDef, BreakResponse, Focus};
+use crate::combat::{Archetype, ArchetypeDef, BreakResponse, Focus};
 use crate::rng::roll_range;
 
 /// Ticks between two looks around, for a target or for the way.
@@ -18,6 +18,9 @@ const LOOK_EVERY: u32 = 8;
 /// How much nearer than it is the one already fought counts, and the one who
 /// struck last.
 const LOYALTY: i64 = 2 * CELL;
+/// The same for whoever struck last an animal that turned on being hurt: it
+/// goes past others to get at them.
+const GRUDGE: i64 = 12 * CELL;
 /// How much nearer each quarter of lost health makes someone, to those who
 /// go for the weakest.
 const WEAKNESS: i64 = 3 * CELL;
@@ -55,6 +58,15 @@ pub struct Mind {
 impl Mind {
     pub(super) fn struck_by(&mut self, by: ActorKey) {
         self.hurt_by = Some(by);
+    }
+
+    /// Turns on `by` at once, whatever it was about.
+    pub(super) fn turn_on(&mut self, by: ActorKey) {
+        self.target = Some(by);
+        self.run = None;
+        self.way_round = None;
+        self.look = LOOK_EVERY;
+        self.rest = 0;
     }
 }
 
@@ -239,6 +251,10 @@ impl Thinker<'_> {
         let kept = self.ground_kept();
         // An arrow goes farther than the one who shoots it.
         let shoots = ours && self.body.handling.shot.is_some();
+        let grudge = match self.fight.ai.profile(self.me).archetype {
+            Archetype::Provoked => GRUDGE,
+            _ => LOYALTY,
+        };
         self.others()
             .filter(|(them, _)| {
                 them.side != self.me.side && self.me.may_strike(them.key) && self.me.can_harm(them)
@@ -261,7 +277,7 @@ impl Thinker<'_> {
                     far -= LOYALTY;
                 }
                 if mind.hurt_by == Some(them.key) {
-                    far -= LOYALTY;
+                    far -= grudge;
                 }
                 (far, them.key)
             })

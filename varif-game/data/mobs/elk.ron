@@ -8,7 +8,7 @@ MobDef(
     family: Grazer,
     temperament: Skittish,
     group: (2, 6),
-    herd: Some((4, 14)),
+    herd: Some((3, 8)),
     threat: 1,
     health: 70,
     damage: (3, 8),
