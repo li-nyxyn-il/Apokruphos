@@ -64,14 +64,14 @@ pub fn place_marks(world: &WorldMode, session: &Session) -> Vec<PlaceMark> {
 /// The lines laid on the ground, kept while the view stands still.
 #[derive(Default)]
 pub struct Marks {
-    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show)>,
+    drawn_from: Option<(ViewCamera, f64, egui::Rect, super::Show, usize)>,
     roads: Vec<Vec<egui::Pos2>>,
     towns: Vec<Vec<egui::Pos2>>,
     grid: Vec<Vec<egui::Pos2>>,
 }
 
 /// The ground as drawn, and the way from it to the screen.
-struct Drape<'a> {
+pub(super) struct Drape<'a> {
     ground: &'a GroundNow,
     camera: ViewCamera,
     tall: f64,
@@ -80,7 +80,7 @@ struct Drape<'a> {
 }
 
 impl Drape<'_> {
-    fn point(&self, at: DVec2) -> Option<egui::Pos2> {
+    pub(super) fn point(&self, at: DVec2) -> Option<egui::Pos2> {
         let metres = self.ground.metres(cell_under(at), self.level);
         let high = f64::from(metres).max(0.0) * self.tall;
         let share = self.camera.project(DVec3::new(at.x, high, at.y))?;
@@ -95,7 +95,7 @@ impl Drape<'_> {
     }
 
     /// A line laid over the ground, in the pieces that are in view.
-    fn line(&self, points: impl IntoIterator<Item = DVec2>) -> Vec<Vec<egui::Pos2>> {
+    pub(super) fn line(&self, points: impl IntoIterator<Item = DVec2>) -> Vec<Vec<egui::Pos2>> {
         let mut pieces = Vec::new();
         let mut piece: Vec<egui::Pos2> = Vec::new();
         let mut last: Option<DVec2> = None;
@@ -185,7 +185,9 @@ pub fn paint(
         level: level_for(&camera),
         rect,
     };
-    let from = Some((camera, view.drawn_tall, rect, view.show));
+    // The roads are shared, and changing one makes a new set of them.
+    let roads = std::sync::Arc::as_ptr(&session.roads) as usize;
+    let from = Some((camera, view.drawn_tall, rect, view.show, roads));
     if view.marks.drawn_from != from {
         view.marks = Marks {
             drawn_from: from,
@@ -210,6 +212,8 @@ pub fn paint(
         lines(&marks.roads, 1.0, ROAD.gamma_multiply(0.7));
     }
     lines(&marks.towns, 1.5, TOWN);
+
+    view.roads.paint(painter, &drape, view.hover);
 
     if view.show.places {
         names(painter, &drape, &place_marks(world, session));

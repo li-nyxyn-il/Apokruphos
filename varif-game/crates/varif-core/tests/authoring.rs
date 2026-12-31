@@ -668,6 +668,8 @@ fn random_edit(doc: &AuthoringDoc, base: &AuthoringDoc, rng: &mut Rng, count: &m
                     crossings: Vec::new(),
                     notes: String::new(),
                     shape: Vec::new(),
+                    nodes: Vec::new(),
+                    line: Vec::new(),
                     leaguestones: Vec::new(),
                 },
                 |rng, before| RoadData {

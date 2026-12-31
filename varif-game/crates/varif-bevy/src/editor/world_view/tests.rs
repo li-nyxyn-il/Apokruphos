@@ -211,7 +211,14 @@ fn the_brush_works_on_the_ground_under_the_pointer() {
         };
         let mut output = ctx.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                central(ui, &mut opened.view, &mut opened.terrain, &opened.world);
+                let status = &mut String::new();
+                central(
+                    ui,
+                    &mut opened.view,
+                    &mut opened.terrain,
+                    &mut opened.world,
+                    status,
+                );
             });
         });
         output.textures_delta.clear();
@@ -244,4 +251,83 @@ fn the_brush_works_on_the_ground_under_the_pointer() {
     };
     session.undo();
     assert_eq!(raised(&opened), 0);
+}
+
+/// Lets the road tool find its ways and lay them.
+fn settle_roads(opened: &mut Opened) {
+    let mut status = String::new();
+    for _ in 0..3000 {
+        let Some(Ok(session)) = &mut opened.terrain.session else {
+            panic!("the session is open");
+        };
+        opened
+            .view
+            .roads
+            .keep_up(&mut opened.world, session, &mut status);
+        session.follow(opened.world.doc.world());
+        if opened.view.roads.state().1 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the ways were never found: {status}");
+}
+
+fn click_road_tool(opened: &mut Opened, at: WorldCell) {
+    let Some(Ok(session)) = &opened.terrain.session else {
+        panic!("the session is open");
+    };
+    let mut status = String::new();
+    let tool = &mut opened.view.roads;
+    tool.click(cell_point(at), at, 1.0, &opened.world, session, &mut status);
+}
+
+/// Two places and a node between them make a road over the ground, laid in
+/// the world and gone again with one undo.
+#[test]
+fn a_road_is_drawn_from_place_to_place_through_its_nodes() {
+    let mut opened = opened();
+    let marks = marks::place_marks(&opened.world, session(&opened));
+    let spot = |key: &str| {
+        let mark = marks.iter().find(|mark| mark.key == key).unwrap();
+        cell_under(mark.point)
+    };
+    let (falls, yhlgrym) = (spot("falls"), spot("yhlgrym"));
+    let node = WorldCell::new((falls.x + yhlgrym.x) / 2, (falls.y + yhlgrym.y) / 2 + 2000);
+    let before = opened.world.doc.world().clone();
+
+    click_road_tool(&mut opened, falls);
+    click_road_tool(&mut opened, node);
+    click_road_tool(&mut opened, yhlgrym);
+    assert_eq!(opened.view.roads.state(), (vec![node], false));
+    settle_roads(&mut opened);
+
+    let road = |opened: &Opened| {
+        let roads = &opened.world.doc.world().roads;
+        let road = roads
+            .iter()
+            .find(|r| r.from == "falls" && r.to == "yhlgrym");
+        road.unwrap().clone()
+    };
+    let laid = road(&opened);
+    assert_eq!(laid.nodes, [(node.x, node.y)]);
+    assert!(session(&opened).roads.is_road(node), "it is on the ground");
+    let (scan, _) = opened.world.doc.check(None, &[]);
+    assert_eq!(scan.errors, Vec::<String>::new());
+
+    // Another node on the second stretch leaves the first as it was.
+    let near = WorldCell::new(node.x + 1500, node.y - 1000);
+    opened.view.roads.plant(1, near);
+    settle_roads(&mut opened);
+    let bent = road(&opened);
+    let first = |road: &varif_core::RoadData| varif_core::stretches(road).unwrap()[0].clone();
+    assert_eq!(first(&bent), first(&laid));
+    assert_eq!(bent.nodes.len(), 2);
+
+    assert!(opened.world.doc.undo().unwrap());
+    assert_eq!(road(&opened), laid);
+    assert!(opened.world.doc.undo().unwrap());
+    assert_eq!(*opened.world.doc.world(), before);
+    settle_roads(&mut opened);
+    assert!(!session(&opened).roads.is_road(node));
 }

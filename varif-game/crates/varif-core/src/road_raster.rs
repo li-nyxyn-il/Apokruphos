@@ -40,18 +40,24 @@ pub struct RoadLine {
 }
 
 impl RoadLine {
-    /// The line of a road with a shape, or `None` for a road with none.
+    /// The line of a road: the one drawn by hand in the world editor, or else
+    /// its shape's, or `None` for a road with neither.
     /// Each end at a place with a town grid and a gate is moved onto the
     /// gate cell that the road comes in by.
     pub fn of(road: &RoadData, file: &WorldFile) -> Option<RoadLine> {
-        if road.shape.len() < 2 {
+        let mut points: Vec<WorldCell> = if road.line.len() >= 2 {
+            road.line
+                .iter()
+                .map(|&(x, y)| WorldCell::new(x, y))
+                .collect()
+        } else if road.shape.len() >= 2 {
+            road.shape
+                .iter()
+                .map(|&(x, y)| map_cell_centre(MapCell::new(x, y)))
+                .collect()
+        } else {
             return None;
-        }
-        let mut points: Vec<WorldCell> = road
-            .shape
-            .iter()
-            .map(|&(x, y)| map_cell_centre(MapCell::new(x, y)))
-            .collect();
+        };
         if let Some((gate, exit)) = gate_exit(file, &road.from, &road.to) {
             points[0] = exit;
             points.insert(0, gate);
@@ -142,6 +148,20 @@ pub fn gate_exit(file: &WorldFile, place: &str, other: &str) -> Option<(WorldCel
         (0, 0)
     };
     Some((gate, gate.offset(out.0 * GATE_EXIT, out.1 * GATE_EXIT)))
+}
+
+/// Where a hand-drawn road's line begins or ends at `place`, on its way to
+/// or from `other`: straight out of the gate it uses, where the place has a
+/// town, or else the middle of the place's spot on the strategic map.
+pub fn road_end(
+    file: &WorldFile,
+    place: &str,
+    other: &str,
+    spot: Option<(i32, i32)>,
+) -> Option<WorldCell> {
+    gate_exit(file, place, other)
+        .map(|(_, exit)| exit)
+        .or_else(|| spot.map(|(x, y)| map_cell_centre(MapCell::new(x, y))))
 }
 
 /// The roads of the world with shapes, laid as lines.

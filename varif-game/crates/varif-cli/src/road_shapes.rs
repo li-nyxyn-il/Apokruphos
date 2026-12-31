@@ -125,6 +125,9 @@ fn shapes(
             path_cells: 0,
         };
         outcome.shape = match (at(&road.from), at(&road.to)) {
+            _ if !road.line.is_empty() => {
+                Err("it was drawn by hand in the editor's World view; change it there".to_string())
+            }
             (Err(e), _) | (_, Err(e)) => Err(e),
             (Ok(start), Ok(end)) => match finder(start, end) {
                 None => Err(match way {

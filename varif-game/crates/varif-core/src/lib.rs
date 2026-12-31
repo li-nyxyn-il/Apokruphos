@@ -78,6 +78,7 @@ pub mod region;
 pub mod replay;
 pub mod rites;
 pub mod rng;
+pub mod road_path;
 pub mod road_raster;
 pub mod road_shape;
 pub mod roam;
@@ -268,7 +269,10 @@ pub use replay::{Replay, ReplayEntry, ReplayError};
 pub use rng::{
     derive, mix, roll_chance, roll_range, Rng, DOMAIN_ENCOUNTER, DOMAIN_FIGHT, DOMAIN_GROUND,
 };
-pub use road_raster::{gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
+pub use road_raster::{road_end, gate_cell, gate_exit, water_crossings, RoadLine, RoadNet, GATE_EXIT};
+pub use road_path::{
+    crossed, easy_ground, lay_by_hand, line_distance, stretches, walkable_way, OnTheWay, RoadGround,
+};
 pub use road_shape::{
     draft_on_terrain, shape_distance, shape_strays, trace_drawn_road, FoundShape, StrategicImage,
     SHAPE_LENGTH_SHARE, SLICE_ROADS,

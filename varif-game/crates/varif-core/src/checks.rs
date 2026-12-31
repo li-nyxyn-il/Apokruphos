@@ -337,7 +337,8 @@ pub fn road_shape_warnings(
     let placed = layout.map(parse_map_layout).transpose()?;
     let mut warnings = Vec::new();
     for road in roads.iter().filter(|road| road.shape.len() >= 2) {
-        if shape_strays(&road.shape, road.leagues) {
+        // A road drawn by hand winds far more than its picture on the map.
+        if road.line.is_empty() && shape_strays(&road.shape, road.leagues) {
             warnings.push(DataWarning::ShapeLengthDiffers {
                 from: road.from.clone(),
                 to: road.to.clone(),
