@@ -274,6 +274,7 @@ fn board_of(fight: &Fight) -> Board {
                     max_health: f.max_health,
                     standing: f.standing,
                     bound: f.bound.is_some(),
+                    haunting: String::new(),
                     player: false,
                     name: format!("{}", f.key.0),
                 };

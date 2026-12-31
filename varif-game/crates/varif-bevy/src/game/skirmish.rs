@@ -17,6 +17,9 @@
 //!   ([`varif_core::combat::live::Grip`]). With someone in hand the left
 //!   button throws them down, the right one held tells them to give up, and
 //!   the key lets them go. They go where the player looks.
+//! - **Spirits.** [`WARD_KEY`] raises a ward, [`NAME_KEY`] calls a friend's
+//!   name, which wards them, and [`RITE_KEY`] speaks the rite at the spirit the
+//!   view is on ([`Words`]).
 //! - **Pausing.** Space stops and starts the time. Everything waits, the
 //!   camera comes loose ([`crate::render::view3d::skirmish`]) and the pointer
 //!   comes back.
@@ -36,7 +39,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::combat::live::{Footing, Hand, Spot, Style, Tell, Way, CELL, TICKS_PER_SECOND};
+use varif_core::combat::live::{
+    Footing, Hand, Spot, Style, Tell, Way, Words, CELL, TICKS_PER_SECOND,
+};
 use varif_core::combat::{ActiveFight, ActorKey, Side, Stands};
 use varif_core::space::ChunkCoord;
 use varif_core::{Bubble, Chunk, Event, World as VarifWorld, WorldCell, WorldGen};
@@ -65,6 +70,15 @@ pub const LOCK_KEY: KeyCode = KeyCode::Tab;
 
 /// Takes hold of someone, or lets go again.
 pub const GRAB_KEY: KeyCode = KeyCode::KeyE;
+
+/// Raises a ward against spirits.
+pub const WARD_KEY: KeyCode = KeyCode::KeyQ;
+
+/// Speaks the rite at the spirit the view is on.
+pub const RITE_KEY: KeyCode = KeyCode::KeyR;
+
+/// Calls the name of whom the player's orders go to, or of the nearest friend.
+pub const NAME_KEY: KeyCode = KeyCode::KeyX;
 
 /// Tells the player's people how to fight, in the order of [`Style::ALL`].
 pub const STYLE_KEYS: [KeyCode; 4] = [
@@ -108,6 +122,7 @@ pub struct Skirmish {
     spare: f32,
     strike: bool,
     grab: bool,
+    speak: Option<Words>,
     hold: bool,
     guard: bool,
     sprint: bool,
@@ -316,9 +331,19 @@ pub(super) fn hold_the_lock(
     if skirmish.lock != lock {
         skirmish.lock = lock;
     }
-    let sends = !pages.any() && keys.is_some_and(|keys| keys.just_pressed(STRIKE_KEY));
-    if let Some(foe) = lock.or_else(|| nearest(&off)).filter(|_| sends) {
+    let pressed = |key| !pages.any() && keys.as_ref().is_some_and(|k| k.just_pressed(key));
+    if let Some(foe) = lock
+        .or_else(|| nearest(&off))
+        .filter(|_| pressed(STRIKE_KEY))
+    {
         skirmish.tell(Tell::Strike(foe));
+    }
+    if pressed(RITE_KEY) && !skirmish.paused {
+        let spirit = |key: &ActorKey| active.fight.fighters[key].spirit.is_some();
+        let seen = foes.iter().filter(|(key, _)| spirit(key));
+        let seen = seen.min_by(|a, b| off(a.1).total_cmp(&off(b.1)));
+        let over = lock.filter(spirit).or(seen.map(|(key, _)| *key));
+        skirmish.speak = over.map(Words::Rite).or(skirmish.speak);
     }
 }
 
@@ -390,6 +415,17 @@ pub(super) fn read_hands(
     // Kept until a tick has seen it, however short the press.
     skirmish.strike |= fighting && struck(MouseButton::Left);
     skirmish.grab |= fighting && pressed(GRAB_KEY);
+    let may_speak = shown && !skirmish.paused;
+    if may_speak && pressed(WARD_KEY) {
+        skirmish.speak = Some(Words::Ward);
+    } else if may_speak && pressed(NAME_KEY) {
+        let bodies = active.live.as_ref().map(|live| &live.bodies);
+        let at = |key: ActorKey| Some(bodies?.get(&key)?.at);
+        let me = active.live.as_ref().and_then(|live| at(live.player?));
+        let friends = skirmish.told(active).into_iter();
+        let nearest = friends.min_by_key(|key| Some(me?.distance(at(*key)?)));
+        skirmish.speak = nearest.map(Words::Name).or(skirmish.speak);
+    }
     skirmish.guard = fighting && held(MouseButton::Right);
     skirmish.sprint = keys
         .as_ref()
@@ -655,6 +691,7 @@ pub(super) fn fight_on(
         facing,
         strike,
         grab,
+        speak: None,
         hold: skirmish.hold,
         guard: skirmish.guard,
         sprint: skirmish.sprint,
@@ -671,7 +708,10 @@ pub(super) fn fight_on(
             .unwrap_or_default();
         let strike = std::mem::take(&mut skirmish.strike);
         let grab = std::mem::take(&mut skirmish.grab);
-        let hand = hands[usize::from(grab)][usize::from(strike)];
+        let hand = Hand {
+            speak: skirmish.speak.take(),
+            ..hands[usize::from(grab)][usize::from(strike)]
+        };
         match game.0.fight_on(&footing, &[hand]) {
             Ok(done) => {
                 events.write_batch(done.into_iter().map(CoreEvent));

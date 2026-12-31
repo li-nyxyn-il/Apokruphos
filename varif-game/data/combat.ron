@@ -29,8 +29,9 @@
     // How many of a side press one target at once. The others circle.
     press: 2,
     // Walking speed out of 100 while: running for it, sprinting, winding up
-    // or drawing, guarding, and getting the weapon back.
-    pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70),
+    // or drawing, guarding, getting the weapon back, and speaking a ward or a
+    // rite.
+    pace: (running: 110, sprinting: 135, winding: 50, guarding: 40, recovering: 70, speaking: 50),
     // Cells. How far from you your people go when told to stay close, how far
     // from their ground when told to hold it, and how far off the foes they
     // stay when told to keep back.
@@ -52,6 +53,9 @@
         lies_for: 45, helpless: 30,
         gives_up: 5, gives_up_hurt: 60, gives_up_afraid: 35,
     ),
+    // Cells. How far off a friend hears you call their name, which wards them
+    // against spirits.
+    name_carries: 3,
     // Ticks of sprinting that cost a point of fatigue.
     sprint_ticks: 30,
     // Ticks of holding a bow drawn that cost a point of fatigue.

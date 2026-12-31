@@ -2,11 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use varif_core::chunk::BLOCKED;
-use varif_core::combat::live::{rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, CELL};
+use varif_core::combat::live::{
+    rules, Doing, Footing, Hand, Live, Spot, Style, Tell, Way, Words, CELL,
+};
 use varif_core::combat::{
     ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, Contact, Fight, FightCause,
-    FightGrid, Grasp, Outcome, Side, Standing, Stands, Weapon, WeaponClass, FOES,
+    FightGrid, Grasp, Outcome, Side, Standing, Stands, Weapon, WeaponClass, WhiffReason, FOES,
 };
+use varif_core::mob::Spirit;
+use varif_core::rites::RiteLore;
 use varif_core::space::WorldCell;
 use varif_core::{load_world, Command, CommandError, Event, World};
 
@@ -70,6 +74,7 @@ fn hand(at: Spot, facing: Way) -> Hand {
         guard: false,
         sprint: false,
         grab: false,
+        speak: None,
     }
 }
 
@@ -377,6 +382,89 @@ fn someone_held_can_only_struggle() {
     assert!(of(Grasp::BrokeFree) > 1 && of(Grasp::LetGo) > 5, "{ends:?}");
 }
 
+/// A wraith is met with words: a blade passes through it, a ward is raised or
+/// a friend's name called, and the two halves of the rite hold it and then end
+/// it. Someone who knows the litany speaks it unasked.
+#[test]
+fn a_wraith_is_met_with_words() {
+    const FRIEND: ActorKey = ActorKey(2);
+    const WRAITH: ActorKey = ActorKey(10);
+    let field = Field::default();
+    let lore = RiteLore {
+        litany: true,
+        names: Vec::new(),
+        yhlgori: 5,
+        kraiark: true,
+        skill: 10,
+    };
+    // The player and a friend, with a wraith three cells off that has harmed
+    // nobody yet; `by` knows the litany.
+    let meet = |seed, by: Option<ActorKey>| {
+        let (mut fight, _) = against(seed, &[(Archetype::Brawler, cell(3, 0))]);
+        let friend = Combatant {
+            key: FRIEND,
+            ..fight.fighters[&PLAYER].clone()
+        };
+        fight.fighters.insert(FRIEND, friend);
+        fight.fighters.get_mut(&WRAITH).unwrap().spirit = Some(Spirit::Wraith);
+        if let Some(by) = by {
+            fight.fighters.get_mut(&by).unwrap().rites = lore.clone();
+        }
+        let at = [
+            (PLAYER, cell(0, 0)),
+            (FRIEND, cell(-1, 1)),
+            (WRAITH, cell(3, 0)),
+        ]
+        .map(|(key, at)| (key, (at, Way::EAST)));
+        let live = Live::new(&fight, Some(PLAYER), &at.into(), &BTreeMap::new());
+        (fight, live)
+    };
+    let still = hand(cell(0, 0), Way::EAST);
+    let say = |words| Hand {
+        speak: Some(words),
+        ..still
+    };
+    let play = |(fight, live): &mut (Fight, Live), first: Hand, ticks: u32| {
+        let mut events = live.tick(fight, &field, Some(&first));
+        for _ in 1..ticks {
+            events.extend(live.tick(fight, &field, Some(&still)));
+        }
+        events
+    };
+
+    let mut met = meet(1, None);
+    play(&mut met, say(Words::Ward), 45);
+    assert!(met.0.fighters[&PLAYER].ward > 0);
+    assert!(met.0.fighters[&FRIEND].ward > 0, "they ward themselves");
+    let mut met = meet(1, None);
+    play(&mut met, say(Words::Rite(WRAITH)), 2);
+    assert_eq!(met.1.says(PLAYER), None, "not without the litany");
+    let mut met = meet(1, None);
+    let called = play(&mut met, say(Words::Name(FRIEND)), 45);
+    assert!(called
+        .iter()
+        .any(|e| matches!(e, CombatEvent::NameCalled { target: FRIEND, .. })));
+    let struck = swing(&mut met.0, &mut met.1, &field, 60);
+    let passes = |e: &CombatEvent| matches!(e, CombatEvent::StrikeWhiffed { reason, .. } if *reason == WhiffReason::PassedThrough);
+    assert!(struck.iter().any(passes) && met.0.fighters[&WRAITH].health > 0);
+    assert!(met.1.in_the_way(&met.0).is_empty());
+
+    let mut ended = [0, 0];
+    for seed in 0..12 {
+        let mut met = meet(seed, Some(PLAYER));
+        for _ in 0..2 {
+            play(&mut met, say(Words::Rite(WRAITH)), 62);
+            let held = met.0.fighters[&WRAITH].bound;
+            assert!(held.is_none_or(|bound| bound.by == PLAYER));
+        }
+        ended[0] += u32::from(met.0.fighters[&WRAITH].banished);
+        let mut met = meet(seed, Some(FRIEND));
+        play(&mut met, still, 200);
+        ended[1] += u32::from(met.0.fighters[&WRAITH].banished);
+    }
+    assert!(ended[0] > 4 && ended[1] > 4, "{ended:?}");
+}
+
 #[test]
 fn whoever_runs_stays_in_the_fight_until_let_go() {
     let (mut fight, mut live) = against(5, &[(Archetype::Skittish, cell(3, 0))]);
@@ -512,10 +600,10 @@ fn a_foe_finds_its_way_round_a_wall() {
     assert!(struck);
 }
 
-/// A bandit on the road comes for the party, who stand on open ground.
-fn on_the_ground() -> World {
+/// Two of the species `mob` come for the party, who stand on open ground.
+fn on_the_ground(mob: &str) -> World {
     let mut world = load_world(FIRST_LEG).unwrap();
-    let mob = varif_core::MobId::new("wolf");
+    let mob = varif_core::MobId::new(mob);
     world.apply(Command::MeetMobs { mob, count: 2 }).unwrap();
     world.fight.as_mut().unwrap().mobs_stood = vec![WorldCell::new(4, 0), WorldCell::new(4, 2)];
     let stands = Stands {
@@ -529,7 +617,7 @@ fn on_the_ground() -> World {
 
 #[test]
 fn a_fight_in_the_world_is_fought_where_the_party_stands() {
-    let mut world = on_the_ground();
+    let mut world = on_the_ground("wolf");
     let live = world.fight.as_ref().unwrap().live.as_ref().unwrap();
     assert_eq!(live.bodies[&live.player.unwrap()].at, cell(0, 0));
     let wolves = live.bodies.values().filter(|b| b.at.x >= 4 * CELL).count();
@@ -580,4 +668,22 @@ fn a_fight_in_the_world_is_fought_where_the_party_stands() {
     }
     let cause = world.fight.as_ref().map(|a| a.cause.clone());
     assert!(cause.is_none_or(|cause| matches!(cause, FightCause::Encounter { .. })));
+}
+
+/// Wraiths come for the party in the dark, and leave once it is light.
+#[test]
+fn wraiths_leave_by_daylight() {
+    for (hour, leaves) in [(0, false), (12, true)] {
+        let mut world = on_the_ground("mahni");
+        world.hour = hour;
+        let far = |world: &World| {
+            let live = world.fight.as_ref().unwrap().live.as_ref().unwrap();
+            let mut ways = live.bodies.values().map(|body| body.at.x);
+            ways.next_back().unwrap()
+        };
+        let began = far(&world);
+        let still = hand(cell(0, 0), Way::EAST);
+        world.fight_on(&Field::default(), &[still; 40]).unwrap();
+        assert_eq!(far(&world) > began, leaves, "at {hour}");
+    }
 }

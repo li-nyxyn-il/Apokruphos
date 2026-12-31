@@ -6,7 +6,8 @@
 //! a foe sends the chosen at them, and one on the ground sends them there
 //! ([`point_while_paused`]). A ring lies under each who is chosen, a mark
 //! where each who holds ground is to stand, and a red ring under each foe
-//! someone was sent at ([`draw_the_orders`]).
+//! someone was sent at ([`draw_the_orders`]). Paused or not, a gold ring lies
+//! round each who has a ward, and round each spirit held by its name.
 //!
 //! PLACEHOLDER shapes, as in [`super::skirmish`].
 
@@ -135,10 +136,11 @@ pub(crate) fn point_while_paused(
 pub struct OrderShape;
 
 /// The shapes that lie on the ground, once made: under those chosen, where
-/// they are to stand, and under those they were sent at.
-type Lying = [Handle<Mesh>; 3];
+/// they are to stand, under those they were sent at, and round the warded and
+/// the held.
+type Lying = [Handle<Mesh>; 4];
 
-/// Lays out the rings and marks while the fight is paused.
+/// Lays out the rings and marks.
 pub(crate) fn draw_the_orders(
     mut commands: Commands,
     view: GroundView,
@@ -153,7 +155,6 @@ pub(crate) fn draw_the_orders(
     let game = game.filter(|game| is_live(&game.0));
     let active = game.as_ref().and_then(|game| game.0.fight.as_ref());
     let live = active.and_then(|active| Some((active, active.live.as_ref()?)));
-    let skirmish = skirmish.filter(|skirmish| skirmish.paused);
     let (Some((active, live)), Some(skirmish)) = (live, skirmish) else {
         return;
     };
@@ -165,19 +166,23 @@ pub(crate) fn draw_the_orders(
     ) else {
         return;
     };
-    let [chosen, stands, sent] = made.get_or_insert_with(|| {
+    let [chosen, stands, sent, warded] = made.get_or_insert_with(|| {
         let palette = &ground.palette;
         let mut lying = |mesh: Mesh, swatch: &str| {
             let swatch = palette.swatch(swatch);
             meshes.add(painted_as(mesh, palette, swatch, Material::Steel))
         };
-        let ring = || Torus::new(RING.0 - RING.1, RING.0 + RING.1).mesh().build();
+        let ring = |out: f32| {
+            let across = RING.0 + out;
+            Torus::new(across - RING.1, across + RING.1).mesh().build()
+        };
         let mark = Cuboid::new(0.7, 2.0 * RING.1, 0.7).mesh().build();
         let mark = mark.rotated_by(Quat::from_rotation_y(std::f32::consts::FRAC_PI_4));
         [
-            lying(ring(), "Zenith Blue"),
+            lying(ring(0.0), "Zenith Blue"),
             lying(mark, "Zenith Blue"),
-            lying(ring(), "Signal Red"),
+            lying(ring(0.0), "Signal Red"),
+            lying(ring(0.2), "Star Gold"),
         ]
     });
     let told = skirmish.told(active);
@@ -196,6 +201,15 @@ pub(crate) fn draw_the_orders(
             Name::new("Order"),
         ));
     };
+    for (&key, body) in &live.bodies {
+        let fighter = active.fight.fighter(key).filter(|f| f.is_up());
+        if fighter.is_some_and(|f| f.ward > 0 || f.bound.is_some()) {
+            lie(warded, skirmish.place(key, body.at));
+        }
+    }
+    if !skirmish.paused {
+        return;
+    }
     let mut struck: Vec<ActorKey> = Vec::new();
     for (&key, body) in &live.bodies {
         if !live.takes_orders(&active.fight, key) {

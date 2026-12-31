@@ -321,7 +321,15 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .reset_all();
-    for _ in 0..12 {
+    for (key, words) in [(KeyCode::KeyQ, "a ward"), (KeyCode::KeyX, "a name")] {
+        for _ in 0..60 {
+            app.update();
+        }
+        press_for(&mut app, key, 1);
+        let says = matches!(me(&app).doing, Doing::Speaking { .. });
+        assert!(says, "{words}: {:?}", me(&app).doing);
+    }
+    for _ in 0..60 {
         app.update();
     }
     press_for(&mut app, KeyCode::KeyE, 1);
