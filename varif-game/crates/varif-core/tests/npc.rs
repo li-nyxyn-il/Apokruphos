@@ -126,16 +126,17 @@ fn the_npcs_where_the_player_is_are_nearby() {
     stand_with(&mut world, "jhonnohj");
     assert_eq!(world.nearby_npcs(), [donold, jhonnohj]);
 
-    // The walk to Yhlgrym ends at noon, when Bren's schedule has him at the
-    // inn. Four hours on it has him at the market, so he is there with the
-    // merchant, not at his stored post.
-    assert_eq!(world.hour, 12);
-    world.apply(Command::Wait { hours: 4 }).unwrap();
+    // The walk ends at 20:00. Catch the start of Bren's next market shift
+    // at 16:00, when he joins the merchant rather than his stored post.
+    assert_eq!(world.hour, 20);
+    world.apply(Command::Wait { hours: 20 }).unwrap();
     stand_with(&mut world, "syla");
     let bren = person(&world, "bren");
     let market = world.current_site(syla).unwrap();
     assert_eq!(world.current_site(bren), Some(market));
-    assert_eq!(world.nearby_npcs(), [donold, syla, bren]);
+    // Iorvyn has wandered within talking distance from the nearby inn.
+    let iorvyn = person(&world, "iorvyn");
+    assert_eq!(world.nearby_npcs(), [donold, syla, bren, iorvyn]);
 
     // Bren has sauntered over from the market to the palace beside it.
     stand_with(&mut world, "mael");

@@ -86,7 +86,7 @@
         leagues: 78,
         encounter_chance: 25,
         leaguestones: [
-            (at: 2.18),
+            (at: 2.183333333333333),
         ],
         notes: "The road up the canyon of the Yhl. Hylhaim-Shentzli is not on this road. Yhlgrym moved about 7.5 leagues north to match the book's travel time (Casimir, 1 Jan 2027).\nThe leaguestone stands at (1247, 1140) on the map, halfway to the fork of the high road and the low. Moved with Yhlgrym, still halfway to the fork (Casimir, 1 Jan 2027).",
         shape: [
