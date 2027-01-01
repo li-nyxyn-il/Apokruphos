@@ -21,6 +21,7 @@ use varif_core::{
 use super::fauna::shapes::shape_of;
 use super::ground::ViewFocus;
 use super::mob_model::model_mesh;
+use super::models::SURFACE_ID_SHOWN_MODEL;
 use super::params::{GroundView, ViewHolders};
 use super::plants::{look_of, Look};
 use super::reach::{is_in_reach, ReachSet, Thing, Use, WithinReach, REACH};
@@ -30,8 +31,9 @@ use super::talk::Looking;
 use crate::game::level::{ActiveBubble, FreeWalk, LevelAction, WorldGround};
 use crate::game::GameWorld;
 
-/// Outline IDs, at the end of those of the dead ([`super::dead`]).
-const OBJECT_ID_LAST: u16 = 1023;
+/// Outline IDs, at the end of those of the dead ([`super::dead`]), below
+/// the dev menu's shown model.
+const OBJECT_ID_LAST: u16 = SURFACE_ID_SHOWN_MODEL - 1;
 const OBJECT_IDS: u32 = 64;
 
 /// How high the middle of a carcass lies, against half the creature's width.

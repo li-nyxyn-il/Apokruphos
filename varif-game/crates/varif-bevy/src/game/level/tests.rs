@@ -1161,12 +1161,14 @@ fn a_point_in_sight_is_marked_with_a_click_and_rubbed_out_again() {
     let mut views = app
         .world_mut()
         .query_filtered::<&Transform, With<Camera3d>>();
+    // The ground is built on other threads: alone it takes seconds, but
+    // beside the whole suite on a busy runner it has taken over a minute.
     let started = std::time::Instant::now();
     while views
         .iter(app.world())
         .all(|view| view.translation.y < 100.0)
     {
-        assert!(started.elapsed().as_secs() < 60, "no ground");
+        assert!(started.elapsed().as_secs() < 300, "no ground");
         std::thread::sleep(Duration::from_millis(5));
         app.update();
     }

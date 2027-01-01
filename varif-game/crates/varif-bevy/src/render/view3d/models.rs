@@ -335,6 +335,7 @@ mod tests {
         assert!((at - Vec3::new(0.0, 0.5, -1.0)).length() < 1e-5, "{at}");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_models_mesh_is_marked_as_having_its_own_look() {
         use super::super::surface::SURFACE_FLAG_OWN_LOOK;

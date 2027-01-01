@@ -78,9 +78,13 @@ pub const KEEP_APART: f32 = 0.3;
 /// capsule cannot bend. PLACEHOLDER.
 pub const SEAT_DROP: f32 = 0.6;
 
-/// Outline IDs, between the creatures' and the lights' and party's.
+/// Outline IDs, between the creatures' and the marks', lights' and party's.
 pub(crate) const PERSON_ID_BASE: u16 = 384;
-const PERSON_IDS: u16 = 125;
+pub(crate) const PERSON_IDS: u16 = 122;
+/// The outline ID of order rings and arrows in flight: none of them is a
+/// person, so none joins a fighter's outline.
+pub(crate) const SURFACE_ID_MARK: u16 = PERSON_ID_BASE + PERSON_IDS;
+const _: () = assert!(SURFACE_ID_MARK < super::strategy::SURFACE_ID_STRATEGY_MARK);
 /// How many outline IDs the creatures (and a fight's stand-ins) have,
 /// from [`SURFACE_ID_OBJECT_BASE`] up to the townsfolk's.
 pub(crate) const CREATURE_IDS: u16 = PERSON_ID_BASE - SURFACE_ID_OBJECT_BASE;

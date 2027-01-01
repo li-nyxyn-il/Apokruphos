@@ -49,7 +49,9 @@ use super::rig::{EYE_HEIGHT, PIXELS_PER_LINE, SHOULDER_OFFSET};
 use super::surface::SurfaceObjectId;
 use super::tactical::{painted, painted_as, FighterShape, STRUCK_SECONDS};
 use super::terrain::CELL_METRES;
-use super::townsfolk::{person_mesh, spot, PERSON_ID_BASE, SEAT_DROP};
+use super::townsfolk::{
+    person_mesh, spot, CREATURE_IDS, PERSON_IDS, PERSON_ID_BASE, SEAT_DROP, SURFACE_ID_MARK,
+};
 use crate::game::level::way_pressed;
 use crate::game::skirmish::{cells_of, is_live, sighted, Skirmish};
 use crate::game::GameWorld;
@@ -747,7 +749,7 @@ pub(crate) fn draw_the_fight(
         let id = if live.player == Some(key) {
             SURFACE_ID_PARTY
         } else {
-            PERSON_ID_BASE + n as u16
+            PERSON_ID_BASE + n as u16 % PERSON_IDS
         };
         let holds = Held::of(fighter, body)
             .map(|kind| (kind, shapes.held(kind, &ground.palette, &mut meshes)));
@@ -778,7 +780,7 @@ pub(crate) fn draw_the_fight(
                         MeshMaterial3d(material.0.clone()),
                         Transform::from_translation(Vec3::NEG_Y * saddle),
                         // From the top of the creatures' own.
-                        SurfaceObjectId(PERSON_ID_BASE - 1 - n as u16),
+                        SurfaceObjectId(PERSON_ID_BASE - 1 - n as u16 % CREATURE_IDS),
                         Visibility::Hidden,
                         HorseShape(key),
                     ));
@@ -834,7 +836,7 @@ pub(crate) fn draw_the_fight(
             MeshMaterial3d(material.0.clone()),
             Transform::from_translation(feet + rotation * Vec3::NEG_Z * ahead)
                 .with_rotation(rotation),
-            SurfaceObjectId(PERSON_ID_BASE),
+            SurfaceObjectId(SURFACE_ID_MARK),
             ArrowShape,
         ));
     }

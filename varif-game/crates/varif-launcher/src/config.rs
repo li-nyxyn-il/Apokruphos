@@ -24,13 +24,6 @@ impl BuildProfile {
             BuildProfile::Release => "Release",
         }
     }
-
-    pub const fn target_dir_name(self) -> &'static str {
-        match self {
-            BuildProfile::Debug => "debug",
-            BuildProfile::Release => "release",
-        }
-    }
 }
 
 /// Which renderer view `varif-bevy` launches with.
