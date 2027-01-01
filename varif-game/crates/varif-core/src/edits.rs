@@ -357,7 +357,7 @@ impl ChunkEdits {
             if !cells.is_empty() {
                 return Err(fail("has both cells and rows".to_string()));
             }
-            cells = cells_of_rows(&raw.rows, raw.lift.unwrap_or(0)).map_err(&fail)?;
+            cells = cells_of_rows(&raw.rows, raw.lift.unwrap_or(0)).map_err(fail)?;
         }
         let mut biome = Vec::with_capacity(raw.biome.len());
         let mut last = None;
