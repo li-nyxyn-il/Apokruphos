@@ -16,7 +16,7 @@ Act 1 is being built first, since it brings in most of the world, characters and
 
 | Folder | What it holds |
 |---|---|
-| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
+| [`varif-game/`](varif-game/) | The game: a Rust workspace with the engine-free world model (`varif-core`), the playable world in Bevy (`varif-bevy`, with the editor for people, factions, the world and quests), a desktop launcher hub (`varif-launcher`), a command-line rules tester (`varif-cli`), and authoring generators such as the NPC generator (`varif-gen`). See its [README](varif-game/README.md). |
 | [`varif-art/`](varif-art/) | Visual reference and art pipeline: the style guide and locked v2.5 palette (`style/`), concept art and references (`references/`), mythic item icons (`items/`), the whiteboard script alphabet (`language/`), and Python validation, generation and atlas-packing tools (`tools/`). |
 
 ## Running the game
@@ -25,6 +25,7 @@ You need Rust, which you can install from <https://rustup.rs>. Then:
 
 ```sh
 cd varif-game
+cargo launcher            # desktop hub: launch the game, editor, and CLI tools
 cargo test                # run the core and CLI tests
 cargo bevy                # play: the Bevy game
 cargo bevy -- --edit      # the editor: people, factions, the world and quests

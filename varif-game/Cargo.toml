@@ -5,6 +5,7 @@ members = [
     "crates/varif-cli",
     "crates/varif-gen",
     "crates/varif-bevy",
+    "crates/varif-launcher",
 ]
 # What plain `cargo build`, `cargo test` and `cargo run` act on. The Bevy
 # game is left out so that they stay quick; run it with `cargo bevy`.

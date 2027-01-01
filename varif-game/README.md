@@ -5,17 +5,19 @@
 The Apokruphos game, as a Rust workspace:
 - `varif-core` holds the state and rules of Varif, the world model, as a plain library with no game engine in it.
 - `varif-bevy` is the playable game and authoring editor, built in Bevy 0.20.
+- `varif-launcher` is the desktop launcher hub for starting the game, editor, and CLI from one window.
 - `varif-cli` is the command-line rules tester.
 
-The desktop window icon is the approved **Ecumenci Golden Tree** (`../varif-art/app-icon/`): Bevy sets it at runtime from the 256 PNG; Windows builds also embed `apokruphos.ico` into the binary. `apokruphos.icns` is kept ready for a future macOS `.app` bundle (none is wired yet).
+The desktop window icon is the approved **Ecumenci Golden Tree** (`../varif-art/app-icon/`): Bevy and the launcher set it at runtime from the 256 PNG; Windows builds also embed `apokruphos.ico` into the binaries. `apokruphos.icns` is kept ready for a future macOS `.app` bundle (none is wired yet).
 
 ## Run it
 
 Install Rust from <https://rustup.rs>, then from this folder:
 
 ```
+cargo launcher                    # open the desktop hub (game, editor, interactive CLI, and CLI tools; preferences kept in launcher.ron)
 cargo test                        # run the core and CLI tests
-cargo test --workspace            # include varif-bevy
+cargo test --workspace            # include varif-bevy and varif-launcher
 cargo bevy                        # play: the Bevy game
 cargo bevy -- --edit              # the editor: people, factions, the world and quests
 cargo bevy -- --view 3d           # the game with the 3D view (Pixel Vista; W/S walk a road, Shift runs, Tab changes road; right-drag turns the camera, the wheel zooms, V switches first and third person, and N looks up at the stars on a clear night with a Star Chart, where a click picks a constellation and T lets an hour pass; the HUD sets how wide first person is, and O how much is drawn, both kept in settings.ron; F3 shows FPS in either view)

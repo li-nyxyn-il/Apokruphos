@@ -1,0 +1,21 @@
+[package]
+name = "varif-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop launcher hub for the Apokruphos game, editor, and CLI."
+
+[[bin]]
+name = "varif-launcher"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.36.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+ron.workspace = true
+serde.workspace = true
+
+# Embeds apokruphos.ico into the Windows binary only (see build.rs). Compiles
+# on every host; the script no-ops unless CARGO_CFG_TARGET_OS is windows.
+[build-dependencies]
+winresource = "0.1"

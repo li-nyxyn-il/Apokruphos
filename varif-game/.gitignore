@@ -5,5 +5,6 @@ save*.ron
 !/data/**/save*.ron
 *.ron.part
 settings.ron
+launcher.ron
 /crates/varif-bevy/dist
 /exports

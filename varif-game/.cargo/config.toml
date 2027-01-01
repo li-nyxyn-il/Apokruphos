@@ -1,2 +1,3 @@
 [alias]
 bevy = "run -p varif-bevy"
+launcher = "run -p varif-launcher"
