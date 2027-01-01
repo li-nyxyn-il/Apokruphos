@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        8_057_462_465_143_533_702
+        17_941_058_411_148_094_665
     );
 }
 

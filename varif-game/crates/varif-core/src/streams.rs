@@ -181,13 +181,16 @@ struct Survey {
     blocks: Vec<Vec<(u16, u16)>>,
 }
 
+type PondCache = RwLock<BTreeMap<(u32, u32), Option<Arc<Pond>>>>;
+type CourseCache = RwLock<BTreeMap<(i32, i32), Arc<[Bend]>>>;
+
 /// What was laid out so far.
 #[derive(Debug, Default)]
 struct Kept {
     tiles: RwLock<BTreeMap<(u32, i32, i32), Arc<Tile>>>,
-    ponds: RwLock<BTreeMap<(u32, u32), Option<Arc<Pond>>>>,
+    ponds: PondCache,
     /// Those with all their bends, by the pixel they run from.
-    courses: RwLock<BTreeMap<(i32, i32), Arc<[Bend]>>>,
+    courses: CourseCache,
 }
 
 /// The water near one tile of the world.
@@ -846,7 +849,8 @@ impl Laid {
                 };
                 let count = course.len().saturating_sub(1);
                 let ford = width <= FORDED
-                    && derive(0, DOMAIN_GROUND, &[TAG_FORD, px as u64, py as u64]) % 2 == 0;
+                    && derive(0, DOMAIN_GROUND, &[TAG_FORD, px as u64, py as u64])
+                        .is_multiple_of(2);
                 for (n, pair) in course.windows(2).enumerate() {
                     let by = (pair[0].width.max(pair[1].width) / 2).max(far_width(lod)) + BANK + 4;
                     let meets = |a: i32, b: i32, lo: i32, hi: i32| {

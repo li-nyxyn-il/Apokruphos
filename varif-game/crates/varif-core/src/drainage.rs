@@ -139,19 +139,20 @@ fn by_rows<T: Send + Clone + Default>(
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     // Small enough that no core is left with the slowest part at the end.
     let rows = tall.div_ceil(64 * cores);
-    let parts = Mutex::new(table.chunks_mut(wide * rows).enumerate());
-    std::thread::scope(|scope| {
-        for _ in 0..cores {
-            scope.spawn(|| loop {
-                let next = parts.lock().expect("no lock is poisoned").next();
-                let Some((n, part)) = next else { break };
-                for (i, slot) in part.iter_mut().enumerate() {
-                    *slot = value(i % wide, i / wide + n * rows);
-                }
-            });
-        }
-    });
-    drop(parts);
+    {
+        let parts = Mutex::new(table.chunks_mut(wide * rows).enumerate());
+        std::thread::scope(|scope| {
+            for _ in 0..cores {
+                scope.spawn(|| loop {
+                    let next = parts.lock().expect("no lock is poisoned").next();
+                    let Some((n, part)) = next else { break };
+                    for (i, slot) in part.iter_mut().enumerate() {
+                        *slot = value(i % wide, i / wide + n * rows);
+                    }
+                });
+            }
+        });
+    }
     table
 }
 

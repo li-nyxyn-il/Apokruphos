@@ -19,14 +19,15 @@ use varif_core::combat::live::{CombatRules, COMBAT_FILE};
 use varif_core::{
     audio_asset_problems, audio_situation_problems, audio_world_problems, edits_file_stem,
     height_base, load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations,
-    parse_lighting, parse_materials, parse_models, parse_terrain_textures, parse_world_file,
-    quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms, BiomeTable,
-    Climates, GatherBook, IdlePool, LeaguestoneBook, MourningWords, ScatterTable, TalkPool,
-    TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
-    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, IDLES_FILE, LEAGUESTONES_FILE,
-    LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE,
-    SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
+    parse_greenery, parse_lighting, parse_materials, parse_models, parse_terrain_textures,
+    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
+    read_world_dir, road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms,
+    BiomeTable, Climates, GatherBook, IdlePool, LeaguestoneBook, MourningWords, ScatterTable,
+    TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
+    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, GREENERY_FILE, IDLES_FILE,
+    LEAGUESTONES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
+    MOURNING_FILE, SCATTER_TABLE, STREAMS_FILE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE,
+    TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
