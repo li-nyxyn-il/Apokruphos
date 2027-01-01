@@ -133,58 +133,8 @@ pub fn check_data(dir: &Path) -> Report {
                 .extend(warnings.iter().map(ToString::to_string));
         }
     }
-    // The climates of the visual weather (Pixel Vista step 60), where the
-    // data has them, and every region's climate among them.
-    let weather = world_dir.join(WEATHER_FILE);
-    if weather.exists() {
-        match std::fs::read_to_string(&weather)
-            .map_err(|e| format!("{WEATHER_FILE}: {e}"))
-            .and_then(|text| Climates::parse(&text).map_err(|e| e.to_string()))
-            .and_then(|climates| {
-                climates
-                    .check_regions(&world.regions)
-                    .map_err(|e| e.to_string())
-            }) {
-            Ok(()) => {}
-            Err(error) => report.errors.push(error),
-        }
-    }
-    // The goods, prices and merchants, where the data has them.
-    let trade = dir.join(TRADE_FILE);
-    if trade.exists() {
-        match std::fs::read_to_string(&trade)
-            .map_err(|e| e.to_string())
-            .and_then(|text| TradeBook::parse(&text))
-        {
-            Err(error) => report.errors.push(format!("{TRADE_FILE}: {error}")),
-            Ok(book) => report.errors.extend(
-                book.problems(&world)
-                    .into_iter()
-                    .map(|problem| format!("{TRADE_FILE}: {problem}")),
-            ),
-        }
-    }
-    // What the wild gives, where the data has it: each prop is a scattered one.
-    let gather = dir.join(GATHER_FILE);
-    if gather.exists() {
-        let read = std::fs::read_to_string(&gather).map_err(|e| e.to_string());
-        let maps = dir.join("world/maps");
-        let table = std::fs::read_to_string(maps.join("biome_table.ron"))
-            .ok()
-            .and_then(|text| BiomeTable::from_text(&text).ok())
-            .and_then(|biomes| ScatterTable::read(&maps, &biomes).ok());
-        match read.and_then(|text| GatherBook::parse(&text)) {
-            Err(error) => report.errors.push(format!("{GATHER_FILE}: {error}")),
-            Ok(book) => {
-                for prop in book.props() {
-                    if table.as_ref().is_some_and(|t| t.find(prop).is_none()) {
-                        let error = format!("{GATHER_FILE}: no prop has the key \"{prop}\"");
-                        report.errors.push(error);
-                    }
-                }
-            }
-        }
-    }
+    check_world_files(&world_dir, &world, &mut report);
+    check_trade_files(dir, &world, &mut report);
     // The leaguestones with something to read, where the data has them.
     let mut stones: Option<LeaguestoneBook> = None;
     let leaguestones = dir.join(LEAGUESTONES_FILE);
@@ -200,108 +150,7 @@ pub fn check_data(dir: &Path) -> Report {
         let named = problems.map(|problem| format!("{LEAGUESTONES_FILE}: {problem}"));
         report.errors.extend(named);
     }
-    // What people do while they stay in one place, where the data has it.
-    let idles = dir.join(IDLES_FILE);
-    if idles.exists() {
-        let read = std::fs::read_to_string(&idles).map_err(|e| e.to_string());
-        let problems = match read.and_then(|text| IdlePool::parse(&text)) {
-            Err(error) => vec![error],
-            Ok(pool) => pool.problems(&world),
-        };
-        let named = problems.iter().map(|p| format!("{IDLES_FILE}: {p}"));
-        report.errors.extend(named);
-    }
-    // The fireside talks, where the data has them.
-    match read_quests_dir(&dir.join(TALKS_DIR))
-        .map_err(|e| e.to_string())
-        .and_then(|files| TalkPool::parse(&files))
-    {
-        Err(error) => report.errors.push(format!("{TALKS_DIR}: {error}")),
-        Ok(pool) => {
-            let problems = pool.problems(&world).into_iter();
-            report
-                .errors
-                .extend(problems.map(|p| format!("{TALKS_DIR}: {p}")));
-        }
-    }
-    // What the company says of its dead, where the data has it.
-    let mourning = dir.join(MOURNING_FILE);
-    if mourning.exists() {
-        let read = std::fs::read_to_string(&mourning).map_err(|e| e.to_string());
-        let problems = match read.and_then(|text| MourningWords::parse(&text)) {
-            Err(error) => vec![error],
-            Ok(words) => words.problems(&world),
-        };
-        let named = problems.iter().map(|p| format!("{MOURNING_FILE}: {p}"));
-        report.errors.extend(named);
-    }
-    // Who carries which weapon, where the data says.
-    let arms = dir.join(ARMS_FILE);
-    if arms.exists() {
-        let read = std::fs::read_to_string(&arms).map_err(|e| e.to_string());
-        match read.and_then(|text| Arms::parse(&text)) {
-            Err(error) => report.errors.push(format!("{ARMS_FILE}: {error}")),
-            Ok(arms) => {
-                let problems = arms.problems(&world).into_iter();
-                report
-                    .errors
-                    .extend(problems.map(|p| format!("{ARMS_FILE}: {p}")));
-            }
-        }
-    }
-    // How blows land in a fight in real time, where the data says.
-    let combat = dir.join(COMBAT_FILE);
-    if combat.exists() {
-        let read = std::fs::read_to_string(&combat).map_err(|e| e.to_string());
-        let problems = match read.and_then(|text| CombatRules::parse(&text)) {
-            Err(error) => vec![error],
-            Ok(rules) => rules.problems(),
-        };
-        let named = problems.iter().map(|p| format!("{COMBAT_FILE}: {p}"));
-        report.errors.extend(named);
-    }
-    // The texts to read, where the data has them.
-    let texts = dir.join(TEXTS_FILE);
-    if texts.exists() {
-        let read = std::fs::read_to_string(&texts).map_err(|e| e.to_string());
-        if let Err(error) = read.and_then(|text| TextBook::parse(&text)) {
-            report.errors.push(format!("{TEXTS_FILE}: {error}"));
-        }
-    }
-    // The NPC generator's data (crates/varif-gen), where there is any: it
-    // must read, and name only regions and factions the world has.
-    let gen = dir.join(varif_gen::npc::NPC_DATA_FILE);
-    if gen.exists() {
-        let where_ = varif_gen::npc::NPC_DATA_FILE;
-        match std::fs::read_to_string(&gen)
-            .map_err(|e| e.to_string())
-            .and_then(|text| varif_gen::npc::parse_npc_data(&text))
-        {
-            Err(error) => report.errors.push(format!("{where_}: {error}")),
-            Ok(data) => {
-                let problems = data
-                    .problems()
-                    .into_iter()
-                    .chain(data.world_problems(&world));
-                report
-                    .errors
-                    .extend(problems.map(|p| format!("{where_}: {p}")));
-            }
-        }
-    }
-    // The view's lighting files, where there are any: each must read, and
-    // name the region its file is called after.
-    report
-        .errors
-        .extend(lighting_problems(&dir.join(LIGHTING_DIR), |key| {
-            world.regions.iter().any(|r| r.key.key() == key)
-        }));
-    report
-        .errors
-        .extend(materials_problem(&dir.join(MATERIALS_FILE)));
-    report
-        .errors
-        .extend(constellations_problem(&dir.join(CONSTELLATIONS_FILE)));
+    check_more_files(dir, &world, &mut report);
     // The height and biome maps, where the data has them, and the town
     // stamps on the ground they generate (C2 step 31): the gate check rerun
     // on a few seeds.
@@ -390,6 +239,174 @@ pub fn check_data(dir: &Path) -> Report {
         assets_root.as_deref(),
     ));
     report
+}
+
+/// The visual weather's climates, where the data has them, against the
+/// world's regions.
+fn check_world_files(world_dir: &Path, world: &varif_core::World, report: &mut Report) {
+    // The climates of the visual weather (Pixel Vista step 60), where the
+    // data has them, and every region's climate among them.
+    let weather = world_dir.join(WEATHER_FILE);
+    if weather.exists() {
+        match std::fs::read_to_string(&weather)
+            .map_err(|e| format!("{WEATHER_FILE}: {e}"))
+            .and_then(|text| Climates::parse(&text).map_err(|e| e.to_string()))
+            .and_then(|climates| {
+                climates
+                    .check_regions(&world.regions)
+                    .map_err(|e| e.to_string())
+            }) {
+            Ok(()) => {}
+            Err(error) => report.errors.push(error),
+        }
+    }
+}
+
+/// The goods, prices and merchants, and what the wild gives.
+fn check_trade_files(dir: &Path, world: &varif_core::World, report: &mut Report) {
+    // The goods, prices and merchants, where the data has them.
+    let trade = dir.join(TRADE_FILE);
+    if trade.exists() {
+        match std::fs::read_to_string(&trade)
+            .map_err(|e| e.to_string())
+            .and_then(|text| TradeBook::parse(&text))
+        {
+            Err(error) => report.errors.push(format!("{TRADE_FILE}: {error}")),
+            Ok(book) => report.errors.extend(
+                book.problems(world)
+                    .into_iter()
+                    .map(|problem| format!("{TRADE_FILE}: {problem}")),
+            ),
+        }
+    }
+    // What the wild gives, where the data has it: each prop is a scattered one.
+    let gather = dir.join(GATHER_FILE);
+    if gather.exists() {
+        let read = std::fs::read_to_string(&gather).map_err(|e| e.to_string());
+        let maps = dir.join("world/maps");
+        let table = std::fs::read_to_string(maps.join("biome_table.ron"))
+            .ok()
+            .and_then(|text| BiomeTable::from_text(&text).ok())
+            .and_then(|biomes| ScatterTable::read(&maps, &biomes).ok());
+        match read.and_then(|text| GatherBook::parse(&text)) {
+            Err(error) => report.errors.push(format!("{GATHER_FILE}: {error}")),
+            Ok(book) => {
+                for prop in book.props() {
+                    if table.as_ref().is_some_and(|t| t.find(prop).is_none()) {
+                        let error = format!("{GATHER_FILE}: no prop has the key \"{prop}\"");
+                        report.errors.push(error);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The optional files read beside the world: what people do and say, arms,
+/// fights, texts, the NPC generator's data and the view's own files.
+fn check_more_files(dir: &Path, world: &varif_core::World, report: &mut Report) {
+    // What people do while they stay in one place, where the data has it.
+    let idles = dir.join(IDLES_FILE);
+    if idles.exists() {
+        let read = std::fs::read_to_string(&idles).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| IdlePool::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(pool) => pool.problems(world),
+        };
+        let named = problems.iter().map(|p| format!("{IDLES_FILE}: {p}"));
+        report.errors.extend(named);
+    }
+    // The fireside talks, where the data has them.
+    match read_quests_dir(&dir.join(TALKS_DIR))
+        .map_err(|e| e.to_string())
+        .and_then(|files| TalkPool::parse(&files))
+    {
+        Err(error) => report.errors.push(format!("{TALKS_DIR}: {error}")),
+        Ok(pool) => {
+            let problems = pool.problems(world).into_iter();
+            report
+                .errors
+                .extend(problems.map(|p| format!("{TALKS_DIR}: {p}")));
+        }
+    }
+    // What the company says of its dead, where the data has it.
+    let mourning = dir.join(MOURNING_FILE);
+    if mourning.exists() {
+        let read = std::fs::read_to_string(&mourning).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| MourningWords::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(words) => words.problems(world),
+        };
+        let named = problems.iter().map(|p| format!("{MOURNING_FILE}: {p}"));
+        report.errors.extend(named);
+    }
+    // Who carries which weapon, where the data says.
+    let arms = dir.join(ARMS_FILE);
+    if arms.exists() {
+        let read = std::fs::read_to_string(&arms).map_err(|e| e.to_string());
+        match read.and_then(|text| Arms::parse(&text)) {
+            Err(error) => report.errors.push(format!("{ARMS_FILE}: {error}")),
+            Ok(arms) => {
+                let problems = arms.problems(world).into_iter();
+                report
+                    .errors
+                    .extend(problems.map(|p| format!("{ARMS_FILE}: {p}")));
+            }
+        }
+    }
+    // How blows land in a fight in real time, where the data says.
+    let combat = dir.join(COMBAT_FILE);
+    if combat.exists() {
+        let read = std::fs::read_to_string(&combat).map_err(|e| e.to_string());
+        let problems = match read.and_then(|text| CombatRules::parse(&text)) {
+            Err(error) => vec![error],
+            Ok(rules) => rules.problems(),
+        };
+        let named = problems.iter().map(|p| format!("{COMBAT_FILE}: {p}"));
+        report.errors.extend(named);
+    }
+    // The texts to read, where the data has them.
+    let texts = dir.join(TEXTS_FILE);
+    if texts.exists() {
+        let read = std::fs::read_to_string(&texts).map_err(|e| e.to_string());
+        if let Err(error) = read.and_then(|text| TextBook::parse(&text)) {
+            report.errors.push(format!("{TEXTS_FILE}: {error}"));
+        }
+    }
+    // The NPC generator's data (crates/varif-gen), where there is any: it
+    // must read, and name only regions and factions the world has.
+    let gen = dir.join(varif_gen::npc::NPC_DATA_FILE);
+    if gen.exists() {
+        let where_ = varif_gen::npc::NPC_DATA_FILE;
+        match std::fs::read_to_string(&gen)
+            .map_err(|e| e.to_string())
+            .and_then(|text| varif_gen::npc::parse_npc_data(&text))
+        {
+            Err(error) => report.errors.push(format!("{where_}: {error}")),
+            Ok(data) => {
+                let problems = data
+                    .problems()
+                    .into_iter()
+                    .chain(data.world_problems(world));
+                report
+                    .errors
+                    .extend(problems.map(|p| format!("{where_}: {p}")));
+            }
+        }
+    }
+    // The view's lighting files, where there are any: each must read, and
+    // name the region its file is called after.
+    report
+        .errors
+        .extend(lighting_problems(&dir.join(LIGHTING_DIR), |key| {
+            world.regions.iter().any(|r| r.key.key() == key)
+        }));
+    report
+        .errors
+        .extend(materials_problem(&dir.join(MATERIALS_FILE)));
+    report
+        .errors
+        .extend(constellations_problem(&dir.join(CONSTELLATIONS_FILE)));
 }
 
 /// What is wrong with the lighting files in `dir`; nothing when there is no

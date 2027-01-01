@@ -18,145 +18,8 @@ impl World {
             if hands && self.fight_goes_on_live() {
                 return self.change_hands(command);
             }
-            let open = match command {
-                Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
-                Command::ChooseFate { .. } | Command::PayBloodPrice => true,
-                Command::RememberFlag { .. } => true,
-                // In real time the party fights where it walks.
-                Command::WalkRoad { .. }
-                | Command::JoinRoad { .. }
-                | Command::StepOffRoad { .. }
-                | Command::StepInTown { .. } => self.fights_live(),
-                _ => false,
-            };
-            if !open {
-                return Err(CommandError::InFight);
-            }
         }
-        // A deal is struck while talking to the merchant, and a party can put
-        // something down to make room for what it buys.
-        if let Some(speaker) = self.conversation {
-            let allowed = match &command {
-                Command::Say { .. }
-                | Command::EndConversation
-                | Command::Drop { .. }
-                | Command::RememberFlag { .. } => true,
-                Command::Trade { person, .. } => *person == speaker,
-                _ => false,
-            };
-            if !allowed {
-                return Err(CommandError::InConversation);
-            }
-        }
-        if self.is_barred() && !open_while_barred(&command) {
-            return Err(CommandError::Stopped);
-        }
-        // Being held stands in for the checks of the road below: the party
-        // can be held on one.
-        if self.is_held() {
-            if !open_to_a_captive(&command) {
-                return Err(CommandError::Held);
-            }
-        } else if self.off_road.is_some()
-            && matches!(command, Command::Travel { .. } | Command::WalkRoad { .. })
-        {
-            return Err(CommandError::OffTheRoad);
-        }
-        if !self.is_held()
-            && (self.journey.is_some() || self.off_road.is_some())
-            && !matches!(
-                command,
-                Command::Travel { .. }
-                    | Command::WalkRoad { .. }
-                    | Command::StepOffRoad { .. }
-                    | Command::JoinRoad { .. }
-                    | Command::MakeCamp
-                    | Command::PitchCamp { .. }
-                    | Command::RoughHalt
-                    | Command::Rest
-                    | Command::Study { .. }
-                    | Command::StudyText { .. }
-                    | Command::BecomeScholar { .. }
-                    | Command::RaiseSkill { .. }
-                    | Command::Adhere { .. }
-                    | Command::PackUp
-                    | Command::Wait { .. }
-                    | Command::Step
-                    | Command::SetTimeMode { .. }
-                    | Command::SetTimeScale { .. }
-                    | Command::SetTravelMode { .. }
-                    | Command::LeaveCaravan
-                    | Command::SetHostility { .. }
-                    | Command::SetFactionHead { .. }
-                    | Command::AssignRole { .. }
-                    | Command::RemoveRole { .. }
-                    | Command::SetFactionActive { .. }
-                    | Command::RecordCrime(..)
-                    | Command::ResolveCrime { .. }
-                    | Command::SetAttitude { .. }
-                    | Command::Equip { .. }
-                    | Command::Unequip { .. }
-                    | Command::Use { .. }
-                    | Command::Drop { .. }
-                    | Command::Reveal { .. }
-                    | Command::Unmark { .. }
-                    | Command::SetCrossingState { .. }
-                    | Command::SetSchedule { .. }
-                    | Command::JoinFaction { .. }
-                    | Command::LeaveFaction { .. }
-                    | Command::FormFaction { .. }
-                    | Command::Kill { .. }
-                    | Command::Attack { .. }
-                    | Command::StartQuest { .. }
-                    | Command::SetQuestStage { .. }
-                    | Command::AbandonQuest { .. }
-                    // A fight met on the road is fought there (C5), and
-                    // the party can hunt along the way.
-                    | Command::SubmitPlans { .. }
-                    | Command::AutoResolve
-                    | Command::ChooseFate { .. }
-                    | Command::Hunt { .. }
-                    | Command::MeetMobs { .. }
-                    | Command::Gather { .. }
-                    | Command::FillFlasks
-                    | Command::CatchRain
-                    | Command::ReadLeaguestone { .. }
-                    | Command::Harvest { .. }
-                    | Command::Tame { .. }
-                    | Command::Ride { .. }
-                    | Command::LiftHaunt { .. }
-                    | Command::SpeakRite { .. }
-                    | Command::SetWatch { .. }
-                    | Command::SetJob { .. }
-                    | Command::SitWith { .. }
-                    | Command::ListenAtFire
-                    | Command::DoAtNight { .. }
-                    // Only the company is near on a road.
-                    | Command::Interact { .. }
-                    | Command::Say { .. }
-                    | Command::EndConversation
-                    | Command::GoWith { .. }
-                    | Command::SendOut { .. }
-                    | Command::PlanErrand { .. }
-                    | Command::MeetErrands
-                    | Command::WaitForErrand
-                    | Command::LetBandGo { .. }
-                    | Command::HandBandOver { .. }
-                    | Command::Captive(..)
-                    | Command::AnswerGuards(..)
-                    | Command::AnswerRobbers(..)
-                    | Command::AnswerCompanion(..)
-                    | Command::Captives { .. }
-                    | Command::TendDead { .. }
-                    | Command::LeaveCamp { .. }
-                    | Command::JoinCamp
-                    | Command::SendForCamp
-                    | Command::PutInCharge { .. }
-                    | Command::RememberFlag { .. }
-            )
-        {
-            return Err(CommandError::OnTheRoad);
-        }
+        self.may_take(&command)?;
         match command {
             Command::Travel { to, time } => self.travel(to, time),
             Command::WalkRoad { to, walked } => self.walk_road(to, walked),
@@ -321,4 +184,154 @@ impl World {
             Command::Debug(_) => unreachable!("debug commands return early"),
         }
     }
+    /// Whether the party may take `command` as things stand: in a fight, in
+    /// a talk, barred, held, or on a road.
+    fn may_take(&self, command: &Command) -> Result<(), CommandError> {
+        if self.fight.is_some() {
+            let open = match command {
+                Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
+                Command::ChooseFate { .. } | Command::PayBloodPrice => true,
+                Command::RememberFlag { .. } => true,
+                // In real time the party fights where it walks.
+                Command::WalkRoad { .. }
+                | Command::JoinRoad { .. }
+                | Command::StepOffRoad { .. }
+                | Command::StepInTown { .. } => self.fights_live(),
+                _ => false,
+            };
+            if !open {
+                return Err(CommandError::InFight);
+            }
+        }
+        // A deal is struck while talking to the merchant, and a party can put
+        // something down to make room for what it buys.
+        if let Some(speaker) = self.conversation {
+            let allowed = match command {
+                Command::Say { .. }
+                | Command::EndConversation
+                | Command::Drop { .. }
+                | Command::RememberFlag { .. } => true,
+                Command::Trade { person, .. } => *person == speaker,
+                _ => false,
+            };
+            if !allowed {
+                return Err(CommandError::InConversation);
+            }
+        }
+        if self.is_barred() && !open_while_barred(command) {
+            return Err(CommandError::Stopped);
+        }
+        // Being held stands in for the checks of the road below: the party
+        // can be held on one.
+        if self.is_held() {
+            if !open_to_a_captive(command) {
+                return Err(CommandError::Held);
+            }
+        } else if self.off_road.is_some()
+            && matches!(command, Command::Travel { .. } | Command::WalkRoad { .. })
+        {
+            return Err(CommandError::OffTheRoad);
+        }
+        if !self.is_held()
+            && (self.journey.is_some() || self.off_road.is_some())
+            && !open_on_the_road(command)
+        {
+            return Err(CommandError::OnTheRoad);
+        }
+        Ok(())
+    }
+}
+
+/// What a party on a journey or off the road may still do there.
+fn open_on_the_road(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Travel { .. }
+            | Command::WalkRoad { .. }
+            | Command::StepOffRoad { .. }
+            | Command::JoinRoad { .. }
+            | Command::MakeCamp
+            | Command::PitchCamp { .. }
+            | Command::RoughHalt
+            | Command::Rest
+            | Command::Study { .. }
+            | Command::StudyText { .. }
+            | Command::BecomeScholar { .. }
+            | Command::RaiseSkill { .. }
+            | Command::Adhere { .. }
+            | Command::PackUp
+            | Command::Wait { .. }
+            | Command::Step
+            | Command::SetTimeMode { .. }
+            | Command::SetTimeScale { .. }
+            | Command::SetTravelMode { .. }
+            | Command::LeaveCaravan
+            | Command::SetHostility { .. }
+            | Command::SetFactionHead { .. }
+            | Command::AssignRole { .. }
+            | Command::RemoveRole { .. }
+            | Command::SetFactionActive { .. }
+            | Command::RecordCrime(..)
+            | Command::ResolveCrime { .. }
+            | Command::SetAttitude { .. }
+            | Command::Equip { .. }
+            | Command::Unequip { .. }
+            | Command::Use { .. }
+            | Command::Drop { .. }
+            | Command::Reveal { .. }
+            | Command::Unmark { .. }
+            | Command::SetCrossingState { .. }
+            | Command::SetSchedule { .. }
+            | Command::JoinFaction { .. }
+            | Command::LeaveFaction { .. }
+            | Command::FormFaction { .. }
+            | Command::Kill { .. }
+            | Command::Attack { .. }
+            | Command::StartQuest { .. }
+            | Command::SetQuestStage { .. }
+            | Command::AbandonQuest { .. }
+            // A fight met on the road is fought there (C5), and
+            // the party can hunt along the way.
+            | Command::SubmitPlans { .. }
+            | Command::AutoResolve
+            | Command::ChooseFate { .. }
+            | Command::Hunt { .. }
+            | Command::MeetMobs { .. }
+            | Command::Gather { .. }
+            | Command::FillFlasks
+            | Command::CatchRain
+            | Command::ReadLeaguestone { .. }
+            | Command::Harvest { .. }
+            | Command::Tame { .. }
+            | Command::Ride { .. }
+            | Command::LiftHaunt { .. }
+            | Command::SpeakRite { .. }
+            | Command::SetWatch { .. }
+            | Command::SetJob { .. }
+            | Command::SitWith { .. }
+            | Command::ListenAtFire
+            | Command::DoAtNight { .. }
+            // Only the company is near on a road.
+            | Command::Interact { .. }
+            | Command::Say { .. }
+            | Command::EndConversation
+            | Command::GoWith { .. }
+            | Command::SendOut { .. }
+            | Command::PlanErrand { .. }
+            | Command::MeetErrands
+            | Command::WaitForErrand
+            | Command::LetBandGo { .. }
+            | Command::HandBandOver { .. }
+            | Command::Captive(..)
+            | Command::AnswerGuards(..)
+            | Command::AnswerRobbers(..)
+            | Command::AnswerCompanion(..)
+            | Command::Captives { .. }
+            | Command::TendDead { .. }
+            | Command::LeaveCamp { .. }
+            | Command::JoinCamp
+            | Command::SendForCamp
+            | Command::PutInCharge { .. }
+            | Command::RememberFlag { .. }
+    )
 }

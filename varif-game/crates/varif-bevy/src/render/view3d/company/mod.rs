@@ -41,7 +41,7 @@ use varif_core::{
 };
 
 use super::camp::open_wagon_mesh;
-use super::ground::{TerrainStream, ViewFocus};
+use super::ground::{Ground, GroundOrigin, TerrainMaterial, TerrainStream, ViewFocus};
 use super::mind::{Camp, Dice, Mind, Other, Scene};
 use super::mounts::{kind_of, mount_kind, saddle_of, Mounts};
 use super::params::{GroundView, ViewHolders};
@@ -52,6 +52,8 @@ use super::terrain::CELL_METRES;
 use super::townsfolk::{spot, Townsperson, Walker, PERSON_ID_BASE, SEAT_DROP};
 use crate::game::level::ActiveBubble;
 use crate::game::GameWorld;
+
+mod march;
 
 /// The same for someone sitting in a wagon.
 const WAGON_SEAT: f32 = 0.65;
@@ -155,67 +157,6 @@ pub(super) struct Trail {
     walked: f64,
 }
 
-impl Trail {
-    /// A trail through `points`, the oldest first.
-    fn through(points: impl IntoIterator<Item = DVec2>) -> Trail {
-        let mut trail = Trail::default();
-        for point in points {
-            trail.go(point);
-        }
-        trail
-    }
-
-    fn head(&self) -> Option<DVec2> {
-        Some(self.points.front()?.0)
-    }
-
-    /// The party goes to `to`. How far that was, in cells.
-    fn go(&mut self, to: DVec2) -> f64 {
-        let step = self.head().map_or(0.0, |head| head.distance(to));
-        if step == 0.0 && !self.points.is_empty() {
-            return 0.0;
-        }
-        self.walked += step;
-        // The front point is always the party's own place.
-        if let Some(&(_, before)) = self.points.get(1) {
-            if self.walked - before < POINT_EVERY {
-                self.points.pop_front();
-            }
-        }
-        self.points.push_front((to, self.walked));
-        step
-    }
-
-    /// Forgets what is more than `length` back.
-    fn keep(&mut self, length: f64) {
-        while self.points.len() > 2 && self.walked - self.points[self.points.len() - 2].1 > length {
-            self.points.pop_back();
-        }
-    }
-
-    fn length(&self) -> f64 {
-        self.points.back().map_or(0.0, |end| self.walked - end.1)
-    }
-
-    /// The point `back` cells behind the party, or the trail's end.
-    fn at(&self, back: f64) -> DVec2 {
-        let along = self.walked - back;
-        let older = self.points.partition_point(|&(_, walked)| walked > along);
-        let Some(&(b, walked_b)) = self.points.get(older) else {
-            return self.points.back().map_or(DVec2::ZERO, |end| end.0);
-        };
-        match older.checked_sub(1).map(|newer| self.points[newer]) {
-            Some((a, walked_a)) => a.lerp(b, (walked_a - along) / (walked_a - walked_b)),
-            None => b,
-        }
-    }
-
-    /// Which way the trail goes there, a unit long.
-    fn way(&self, back: f64) -> DVec2 {
-        (self.at((back - 0.75).max(0.0)) - self.at(back + 0.75)).normalize_or(DVec2::NEG_Y)
-    }
-}
-
 /// How far back along the trail the `index`th to walk there keeps, and how
 /// far to its right, in cells.
 fn slot(index: usize, mounted: bool) -> (f64, f64) {
@@ -233,41 +174,6 @@ fn slot(index: usize, mounted: bool) -> (f64, f64) {
 
 /// The ground as the view has it.
 struct Footing<'a>(&'a TerrainStream);
-
-impl Footing<'_> {
-    fn cell(&self, cell: WorldCell) -> Option<(i16, u8)> {
-        let chunk = self.0.streamer.chunk(cell.chunk())?;
-        let (x, y) = cell.in_chunk();
-        Some((chunk.height(x, y), chunk.flags(x, y)))
-    }
-
-    /// Whether one can walk straight from `a` to `b`.
-    fn joins(&self, a: DVec2, b: DVec2) -> bool {
-        let steps = (a.distance(b) / 0.5).ceil().max(1.0);
-        let cells = (0..=steps as u32).map(|i| on_cells(a.lerp(b, f64::from(i) / steps)).0);
-        let mut last: Option<(WorldCell, (i16, u8))> = None;
-        for cell in cells {
-            let Some(here) = self.cell(cell).filter(|here| cell_walkable(here.1)) else {
-                return false;
-            };
-            if last.is_some_and(|(before, there)| before != cell && !cells_join(there, here)) {
-                return false;
-            }
-            last = Some((cell, here));
-        }
-        true
-    }
-
-    fn height(&self, at: DVec2) -> Option<f32> {
-        let (cell, offset) = on_cells(at);
-        let focus = ViewFocus {
-            cell,
-            offset,
-            walk: None,
-        };
-        feet_height(self.0, &focus)
-    }
-}
 
 /// The end of a trail of up to `length` cells that comes to `here` over open
 /// ground, where `joins` says one can walk straight between two points: the
@@ -339,83 +245,6 @@ struct LedAt {
     way: DVec2,
 }
 
-impl March {
-    /// The party is at `to` after so many `seconds`. How far it went.
-    fn party_goes(&mut self, to: DVec2, seconds: f64) -> f64 {
-        let from = self.trail.head().unwrap_or(to);
-        let step = self.trail.go(to);
-        if seconds > 0.0 {
-            let share = 1.0 - (-seconds / PACE_SECONDS).exp();
-            self.going += ((to - from) / seconds - self.going) * share;
-        }
-        if self.going.length() > 0.2 {
-            // Nobody swings round the party when it only turns on the spot.
-            let share = 1.0 - (-seconds / 1.5).exp();
-            let last = self.way.unwrap_or(self.going.normalize());
-            self.way = Some(last.lerp(self.going.normalize(), share).normalize_or(last));
-        }
-        step
-    }
-
-    fn is_fast(&self) -> bool {
-        let falls_out = if self.members.is_empty() { 1.0 } else { 0.8 };
-        self.going.length() > FAST * falls_out
-    }
-
-    fn mind_of(&mut self, id: PersonId, new: impl FnOnce() -> Mind) -> Mind {
-        let known = self.minds.iter().position(|mind| mind.id == id);
-        known.map_or_else(new, |index| self.minds.swap_remove(index))
-    }
-
-    /// Lets everyone in `people`, each with where the party is for them, live
-    /// through `seconds`.
-    fn live(&mut self, people: Vec<(Mind, DVec2)>, around: &Around, seconds: f64) {
-        let others: Vec<Other> = { people.iter() }
-            .map(|(mind, _)| Other {
-                id: mind.id,
-                at: mind.at,
-                going: mind.going,
-                free: mind.is_free(),
-            })
-            .collect();
-        let way = self.way.unwrap_or(around.looks);
-        let (trail, going) = (&self.trail, self.going);
-        let joins = |a: DVec2, b: DVec2| around.joins(a, b);
-        let sight = |from: DVec2, dice: &mut Dice| around.sight(from, dice);
-        let lives = |(index, (mut mind, centre)): (usize, (Mind, DVec2))| {
-            let others = [&others[..index], &others[index + 1..]].concat();
-            let back = around.party.distance(centre);
-            let after = |from: DVec2| {
-                // The newest of the party's way that they can walk straight to.
-                let steps = 0..=trail.length().max(back) as u32;
-                let mut points = steps.map(|i| trail.at(back + f64::from(i)));
-                points.find(|&at| joins(from, at)).unwrap_or(centre)
-            };
-            let scene = Scene {
-                party: around.party,
-                centre,
-                going,
-                way,
-                looks: around.looks,
-                talks_to: around.talks_to,
-                danger: around.danger,
-                mounted: around.mounted,
-                others: &others,
-                wagons: around.wagons,
-                camp: around.camp.as_ref(),
-                joins: &joins,
-                sight: &sight,
-                after: &after,
-            };
-            if !around.halted {
-                mind.live(&scene, seconds);
-            }
-            mind
-        };
-        self.minds = people.into_iter().enumerate().map(lives).collect();
-    }
-}
-
 /// What everyone on their feet has around them.
 struct Around<'a> {
     footing: Footing<'a>,
@@ -433,33 +262,6 @@ struct Around<'a> {
     camp: Option<Camp>,
     /// What stands in the camp.
     solid: Vec<WorldCell>,
-}
-
-impl Around<'_> {
-    fn joins(&self, a: DVec2, b: DVec2) -> bool {
-        let there = on_cells(b).0;
-        let into = self.solid.contains(&there) && on_cells(a).0 != there;
-        !into && self.footing.joins(a, b)
-    }
-
-    /// Something to look at near `from`: an animal in sight, or what grows
-    /// or stands there, which one goes up to.
-    fn sight(&self, from: DVec2, dice: &mut Dice) -> Option<(DVec2, bool)> {
-        let near = |at: &&DVec2| at.distance(from) < WATCHED_FROM;
-        let animals: Vec<DVec2> = self.animals.iter().filter(near).copied().collect();
-        if let Some(&animal) = dice.pick(&animals) {
-            return Some((animal, false));
-        }
-        (0..12).find_map(|_| {
-            let turn = dice.between(0.0, std::f64::consts::TAU);
-            let at = from + DVec2::from_angle(turn) * dice.between(1.0, 6.0);
-            let cell = on_cells(at).0;
-            let chunk = self.footing.0.streamer.chunk(cell.chunk())?;
-            let (x, y) = cell.in_chunk();
-            chunk.prop(x, y)?;
-            Some((flat(cell, Vec2::ZERO), true))
-        })
-    }
 }
 
 /// The camp as those in it see it, and what stands in it.
@@ -877,48 +679,99 @@ pub(crate) fn move_the_company(
                     at,
                 });
             }
-            let wagons = wagons.len();
-            let mut sitters = sit.iter();
-            for wagon in 0..wagons {
-                let back = first_wagon + WAGON_LENGTH * wagon as f64;
-                let there = back + 1.0 <= trail.length();
-                let middle = trail.at(back);
-                let Some(ground) = footing.height(middle).filter(|_| there) else {
-                    continue;
-                };
-                let ahead = trail.at(back - TO_THE_OXEN);
-                let way = (ahead - middle).normalize_or(trail.way(back));
-                let right = DVec2::new(-way.y, way.x);
-                let heading = heading_of(way);
-                let standing = |at: DVec2, height: f32| {
-                    let (cell, offset) = on_cells(at);
-                    let foot = feet_position(&spot(cell, offset), height, *origin);
-                    Transform::from_translation(foot).with_rotation(facing_rotation(heading))
-                };
-                wanted.push((Train::Wagon(wagon), standing(middle, ground)));
-                for (i, side) in [-OX_ASIDE, OX_ASIDE].into_iter().enumerate() {
-                    let at = ahead + right * side;
-                    let height = footing.height(at).unwrap_or(ground);
-                    wanted.push((Train::Ox(2 * wagon + i), standing(at, height)));
-                }
-                for (seat, &id) in sitters.by_ref().take(PEOPLE_PER_WAGON as usize).enumerate() {
-                    let at = middle + seat_in_wagon(seat, way, right);
-                    travellers.people.push(Place {
-                        id,
-                        at: on_cells(at),
-                        heading,
-                        height: ground + WAGON_SEAT,
-                        seated: false,
-                    });
-                }
-            }
+            let (parts, seated) =
+                lay_wagons(trail, (first_wagon, wagons.len()), &sit, &footing, *origin);
+            wanted.extend(parts);
+            travellers.people.extend(seated);
         }
     }
 
     let (Some(ground), Some(material)) = (view.ground, view.material) else {
         return;
     };
-    for (entity, thing, mut transform) in &mut train {
+    let look = TrainLook {
+        ground: &ground,
+        material: &material,
+        meshes: &mut meshes,
+        wagon: &mut made,
+        mounts: &mut mounts,
+    };
+    put_out_the_train(&mut commands, &mut train, wanted, look);
+}
+
+/// The company's `wagons` from `first_wagon` back along the trail, each with
+/// its two oxen, and those of `sit` who ride in them.
+fn lay_wagons(
+    trail: &Trail,
+    (first_wagon, wagons): (f64, usize),
+    sit: &[PersonId],
+    footing: &Footing,
+    origin: GroundOrigin,
+) -> (Vec<(Train, Transform)>, Vec<Place>) {
+    let (mut parts, mut people) = (Vec::new(), Vec::new());
+    let mut sitters = sit.iter();
+    for wagon in 0..wagons {
+        let back = first_wagon + WAGON_LENGTH * wagon as f64;
+        let there = back + 1.0 <= trail.length();
+        let middle = trail.at(back);
+        let Some(ground) = footing.height(middle).filter(|_| there) else {
+            continue;
+        };
+        let ahead = trail.at(back - TO_THE_OXEN);
+        let way = (ahead - middle).normalize_or(trail.way(back));
+        let right = DVec2::new(-way.y, way.x);
+        let heading = heading_of(way);
+        let standing = |at: DVec2, height: f32| {
+            let (cell, offset) = on_cells(at);
+            let foot = feet_position(&spot(cell, offset), height, origin);
+            Transform::from_translation(foot).with_rotation(facing_rotation(heading))
+        };
+        parts.push((Train::Wagon(wagon), standing(middle, ground)));
+        for (i, side) in [-OX_ASIDE, OX_ASIDE].into_iter().enumerate() {
+            let at = ahead + right * side;
+            let height = footing.height(at).unwrap_or(ground);
+            parts.push((Train::Ox(2 * wagon + i), standing(at, height)));
+        }
+        for (seat, &id) in sitters.by_ref().take(PEOPLE_PER_WAGON as usize).enumerate() {
+            let at = middle + seat_in_wagon(seat, way, right);
+            people.push(Place {
+                id,
+                at: on_cells(at),
+                heading,
+                height: ground + WAGON_SEAT,
+                seated: false,
+            });
+        }
+    }
+    (parts, people)
+}
+
+/// What the company's train is drawn with.
+struct TrainLook<'a> {
+    ground: &'a Ground,
+    material: &'a TerrainMaterial,
+    meshes: &'a mut Assets<Mesh>,
+    /// The wagon's mesh, once made.
+    wagon: &'a mut Option<Handle<Mesh>>,
+    mounts: &'a mut Mounts,
+}
+
+/// Moves each of the train's horses, wagons and oxen to where it is
+/// `wanted`, takes away those no longer wanted and puts out the new ones.
+fn put_out_the_train(
+    commands: &mut Commands,
+    train: &mut Query<(Entity, &Train, &mut Transform)>,
+    mut wanted: Vec<(Train, Transform)>,
+    look: TrainLook,
+) {
+    let TrainLook {
+        ground,
+        material,
+        meshes,
+        wagon,
+        mounts,
+    } = look;
+    for (entity, thing, mut transform) in train.iter_mut() {
         match wanted.iter().position(|(other, _)| other == thing) {
             Some(index) => {
                 transform.set_if_neq(wanted.swap_remove(index).1);
@@ -927,14 +780,14 @@ pub(crate) fn move_the_company(
         }
     }
     for (thing, transform) in wanted {
-        let mut beast = |kind| mounts.mesh(kind, &ground.palette, &mut meshes);
+        let mut beast = |kind| mounts.mesh(kind, &ground.palette, meshes);
         let (mesh, index) = match thing {
             Train::Horse(index, kind) => (beast(kind), index),
             Train::Led(index, kind) => (beast(kind), 50 + index),
             Train::Ox(index) => (beast(HORSE), 60 + index),
             Train::Wagon(index) => {
                 let new = || meshes.add(open_wagon_mesh(&ground.palette));
-                (made.get_or_insert_with(new).clone(), 80 + index)
+                (wagon.get_or_insert_with(new).clone(), 80 + index)
             }
         };
         commands.spawn((
@@ -954,65 +807,6 @@ struct Run<'a> {
     footing: Footing<'a>,
     party: DVec2,
     seconds: f64,
-}
-
-impl Run<'_> {
-    /// Moves everyone who is out, and says where those in sight are.
-    fn everyone(
-        &self,
-        world: &VarifWorld,
-        runners: &mut Runners,
-        standing: impl Fn(PersonId) -> Option<(DVec2, f32)>,
-    ) -> Vec<Place> {
-        let mut places = Vec::new();
-        let last = std::mem::take(&mut runners.all);
-        for errand in &world.errands {
-            let Some(point) = on_errand(errand, runners.clock, self.party) else {
-                continue;
-            };
-            for (index, &id) in errand.people.iter().enumerate() {
-                // Each to their own side of the way.
-                let side = DVec2::from_angle(index as f64 * 2.4) * 0.3 * (index as f64).sqrt();
-                let point = point + side;
-                let before = last.iter().find(|runner| runner.id == id);
-                let (mut aside, was, heading) = match (before, standing(id)) {
-                    (Some(runner), _) => {
-                        // From what they were busy with they turn back
-                        // where they are.
-                        let jump = runner.at - runner.aside - point;
-                        let turns = (1.0..NEAR_BY).contains(&jump.length());
-                        let aside = runner.aside + if turns { jump } else { DVec2::ZERO };
-                        (aside, runner.at, runner.heading)
-                    }
-                    (None, Some((at, heading))) if at.distance(point) < NEAR_BY => {
-                        (at - point, at, heading)
-                    }
-                    _ => (DVec2::ZERO, point, 0.0),
-                };
-                aside *= (-self.seconds).exp();
-                let at = point + aside;
-                let gone = at - was;
-                let turned = gone.length() > 0.004;
-                let heading = if turned { heading_of(gone) } else { heading };
-                runners.all.push(Runner {
-                    id,
-                    aside,
-                    at,
-                    heading,
-                });
-                if let Some(height) = self.footing.height(at) {
-                    places.push(Place {
-                        id,
-                        at: on_cells(at),
-                        heading,
-                        height,
-                        seated: false,
-                    });
-                }
-            }
-        }
-        places
-    }
 }
 
 /// Where the `seat`th sits, from the middle of a wagon going `way`, in cells:
@@ -1078,149 +872,4 @@ fn march_on(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn east(cells: f64) -> DVec2 {
-        DVec2::new(cells, 0.0)
-    }
-
-    /// Everyone is as far back along the way as they were, however fast the
-    /// party goes, and stops when it stops.
-    #[test]
-    fn a_trail_is_followed_at_any_pace() {
-        for step in [0.03, 0.4, 7.0] {
-            let mut trail = Trail::through([east(-10.0), east(0.0)]);
-            let mut gone = 0.0;
-            while gone < 30.0 {
-                gone += step;
-                trail.go(east(gone));
-                trail.keep(12.0);
-                for back in [0.0, 0.35, 2.6, 10.0] {
-                    let at = trail.at(back);
-                    assert!((at.x - (gone - back)).abs() < 1e-9, "{step}: {at}");
-                }
-                assert!(trail.length() >= 10.0);
-            }
-            let there = trail.at(2.6);
-            trail.go(east(gone));
-            assert_eq!(trail.at(2.6), there);
-            assert!(trail.points.len() < 80, "{}", trail.points.len());
-        }
-    }
-
-    #[test]
-    fn a_trail_goes_round_the_corner_the_party_went_round() {
-        let mut trail = Trail::through([east(-5.0), east(0.0)]);
-        for i in 1..=8 {
-            trail.go(DVec2::new(0.0, f64::from(i) * 0.25));
-        }
-        assert!(trail.at(1.0).distance(DVec2::new(0.0, 1.0)) < 1e-9);
-        assert!(trail.at(3.0).distance(east(-1.0)) < 1e-9);
-        assert!(trail.way(4.0).distance(DVec2::X) < 1e-9);
-        assert_eq!(trail.at(100.0), east(-5.0), "no farther than its end");
-    }
-
-    #[test]
-    fn a_new_trail_lies_behind_the_party_or_where_there_is_room() {
-        let open = |_: DVec2, _: DVec2| true;
-        let end = lie_behind(DVec2::ZERO, DVec2::X, 6.0, open);
-        assert!(end.distance(east(-6.0)) < 1e-9, "{end}");
-        // A wall close behind: it lies along it or to the front.
-        let walled = |_: DVec2, to: DVec2| to.x > -1.5;
-        let end = lie_behind(DVec2::ZERO, DVec2::X, 6.0, walled);
-        assert!((end.length() - 6.0).abs() < 1e-9 && end.x > -1.5, "{end}");
-        let shut = |_: DVec2, _: DVec2| false;
-        assert_eq!(lie_behind(DVec2::ZERO, DVec2::X, 6.0, shut), DVec2::ZERO);
-    }
-
-    #[test]
-    fn the_five_keep_clear_of_the_player_and_of_each_other() {
-        for mounted in [false, true] {
-            let places: Vec<DVec2> = (0..5)
-                .map(|i| slot(i, mounted))
-                .map(|(back, aside)| DVec2::new(aside, back))
-                .collect();
-            for (i, a) in places.iter().enumerate() {
-                assert!(a.length() * f64::from(CELL_METRES) > 1.5, "{a}");
-                for b in &places[..i] {
-                    assert!(a.distance(*b) * f64::from(CELL_METRES) > 1.5, "{a} {b}");
-                }
-            }
-        }
-    }
-
-    /// They run out, are gone or busy for a while, and come back to where
-    /// the party has gone meanwhile.
-    #[test]
-    fn an_errand_is_seen_to_go_and_to_come_back() {
-        let cells = |xs: [i32; 3]| xs.map(|x| WorldCell::new(x, 0)).to_vec();
-        let mut errand = Errand {
-            people: vec![PersonId(1)],
-            task: varif_core::Task::Forage,
-            left_at: 100,
-            set_out: 0,
-            done: 30,
-            in_sight: None,
-            plan: Some(varif_core::ErrandPlan {
-                way: cells([0, 4, 10]),
-                ..Default::default()
-            }),
-        };
-        let party = DVec2::new(0.0, 6.0);
-        let at = |errand: &Errand, clock: f64| on_errand(errand, clock, party);
-        assert_eq!(at(&errand, 100.0), Some(DVec2::ZERO));
-        let out = at(&errand, 102.0).unwrap();
-        assert!(out.distance(east(5.0)) < 1e-3, "{out}");
-        // Busy about the end of the way, for as long as it takes.
-        for clock in 104..400 {
-            let busy = at(&errand, clock.into()).unwrap();
-            assert!(busy.distance(east(8.5)) < 1.51, "{busy}");
-        }
-        errand.in_sight = Some(900);
-        assert!(at(&errand, 900.0).unwrap().distance(east(10.0)) < 1e-3);
-        assert!(at(&errand, 904.0).unwrap().distance(party) < 1e-3);
-        // However far the party is by then, they run in close by.
-        let far = DVec2::new(0.0, 4000.0);
-        let seen = on_errand(&errand, 900.0, far).unwrap();
-        assert!(seen.distance(far) < 20.0, "{seen}");
-        errand.in_sight = None;
-        errand.plan.as_mut().unwrap().beyond = 30;
-        assert_eq!(at(&errand, 200.0), None);
-        errand.plan = None;
-        assert_eq!(at(&errand, 100.0), None);
-        // The clock runs on between its seconds, but not past them.
-        let mut runners = Runners::default();
-        runners.pass(50, 0.1);
-        assert_eq!(runners.clock, 49.0);
-        runners.pass(50, 0.25);
-        assert_eq!(runners.clock, 49.25);
-        runners.pass(50, 3.0);
-        assert_eq!(runners.clock, 50.0);
-    }
-
-    /// Those who aren't of the five have the first claim to a seat.
-    #[test]
-    fn seats_go_to_the_rest_first_and_then_to_the_five() {
-        let ids = |ids: std::ops::Range<u32>| ids.map(PersonId).collect::<Vec<_>>();
-        let (five, rest) = (ids(1..6), ids(6..9));
-        assert_eq!(
-            seated(&five, &rest, 0),
-            (five.clone(), rest.clone(), vec![])
-        );
-        let (walk, behind, sit) = seated(&five, &rest, 1);
-        assert_eq!((walk, behind), (ids(1..3), vec![]));
-        assert_eq!(sit, [ids(6..9), ids(3..6)].concat());
-        let many = ids(6..20);
-        let (walk, behind, sit) = seated(&five, &many, 1);
-        assert_eq!((walk, behind, sit), (five, ids(18..20), ids(6..18)));
-    }
-
-    #[test]
-    fn the_seats_of_a_wagon_are_in_it() {
-        for seat in 0..PEOPLE_PER_WAGON as usize {
-            let at = seat_in_wagon(seat, DVec2::NEG_Y, DVec2::X) * f64::from(CELL_METRES);
-            assert!(at.x.abs() < 0.75 && at.y.abs() < 1.65, "{seat}: {at}");
-        }
-    }
-}
+mod tests;
