@@ -327,10 +327,10 @@ fn the_sculpt_peak_is_forty_thousand_feet() {
             }
         }
     }
-    assert_eq!(peak, 25_596);
-    assert_eq!(at, (5119, 5031));
+    assert_eq!(peak, 33_902);
+    assert_eq!(at, (6568, 2799));
     assert_eq!(maps.height.metres(at.0, at.1), 12_192);
-    assert_eq!(maps.height.white_metres, 31_216);
+    assert_eq!(maps.height.white_metres, 23_568);
 }
 
 #[test]

@@ -138,8 +138,8 @@ fn it_is_the_generated_ground_without_its_relief() {
     assert!(differ > 0, "the relief is left out");
 }
 
-/// Low, gentle ground (by Sthepenhall, about 585 m on the sculpt) has no
-/// macro relief, so neither the seed nor the level changes it.
+/// Low, gentle ground (by Sthepenhall, about 442 m on the 1 Jan 2027
+/// sculpt) has no macro relief, so neither the seed nor the level changes it.
 #[test]
 fn low_gentle_ground_has_no_macro_relief() {
     let maps = placeholder_maps();
@@ -275,7 +275,7 @@ fn the_coarse_heights_are_pinned() {
     assert_eq!(fnv1a(&bytes), PINNED);
 }
 
-const PINNED: u64 = 8_057_088_608_804_112_073;
+const PINNED: u64 = 17_833_360_346_059_727_495;
 
 /// FNV-1a, as the chunk digests use it.
 fn fnv1a(bytes: &[u8]) -> u64 {

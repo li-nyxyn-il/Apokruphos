@@ -1,23 +1,24 @@
-// Casimir's rough first-pass Blender height map of the whole world
-// (27 Dec 2026), exported from the sculpt. 16-bit grey, black at sea level.
+// Casimir 1 Jan 2027 sculpt + full finer-pass/ranges delta.
+// The sculpt was exported from Blender with the unapplied game-delta
+// modifiers switched off. The full height-map delta of the Yhlgrym finer
+// pass (29 Dec 2026) and three ranges (31 Dec 2026) is added unfiltered,
+// so those changes sit on his new heights.
 //
-// The export sidecar said white_metres: 8000, but the highest pixel is
-// 25,596 of 65,535 (about 3,125 m at that scale). white_metres is 31,216 so
-// that pixel stands at 12,192 m (40,000 feet). Sea level stays 0. The
-// unused grey above 25,596 is left unused: white would be 31,216 m.
+// 16-bit grey, black at sea level. Highest pixel 33,902 of 65,535 at
+// (6568, 2799). white_metres is 23,568 so that pixel stands at 12,192 m
+// (40,000 feet). Sea level stays 0. The unused grey above 33,902 is left
+// unused: white would be 23,568 m.
 //
 // Scale 4 is the whole strategic map (11,080 x 9,264). Horizontal world
 // scale is unchanged: 186 cells a pixel, 1 league = 3 miles.
 //
-// The stretch from the falls to Atzhaim has a finer pass over the export
-// (29 Dec 2026). Its highest pixel is the same, so white_metres is too.
-//
 // Importing a later export: see README.md in this folder. Do not run
 // `varif placeholder-maps` here; that writes the old slice placeholders
-// back over these files.
+// back over these files. Do not run finer_pass.py or ranges_pass.py on
+// this file: the full delta is already in it.
 (
     scale: Some(4),
     offset: (0, 0),
     sea_level: 0,
-    white_metres: 31216,
+    white_metres: 23568,
 )

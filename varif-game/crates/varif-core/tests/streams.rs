@@ -149,7 +149,8 @@ fn a_file_for_another_map_is_refused() {
 fn a_stream_runs_on_from_chunk_to_chunk_whatever_is_made_first() {
     let (file, maps) = real();
     let seed = file.start.seed;
-    let from = varif_core::map_cell_centre(varif_core::MapCell::new(1248, 1138)).chunk();
+    // A brook stretch north-east of Yhlgrym on the 1 Jan 2027 sculpt.
+    let from = varif_core::map_cell_centre(varif_core::MapCell::new(1283, 1144)).chunk();
     let coords: Vec<ChunkCoord> = (0..24 * 24)
         .map(|n| ChunkCoord::new(from.x - 12 + n % 24, from.y - 12 + n / 24))
         .collect();

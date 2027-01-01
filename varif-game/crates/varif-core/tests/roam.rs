@@ -495,12 +495,13 @@ fn is_high(bubble: &Bubble, gen: &WorldGen, cell: WorldCell) -> bool {
 }
 
 /// The bubble where a road crosses the height, with ground on both sides of
-/// it: the road down from Hylhaim, which stands near 1,520 m.
+/// it: the road from Yhlgrym to Atzhaim, which climbs through 1,500 m on the
+/// 1 Jan 2027 sculpt. The Hylhaim–Heedhaim road now stands above 2,300 m.
 fn at_the_height(world: &mut World, gen: &WorldGen) -> Bubble {
-    (900..1300)
+    (20..900)
         .step_by(3)
         .find_map(|minutes| {
-            on_the_road_from(world, "hylhaim", "heedhaim", minutes);
+            on_the_road_from(world, "yhlgrym", "atzhaim", minutes);
             let bubble = Bubble::drop_in(world, gen).ok()?;
             let high = bubble
                 .chunks
@@ -549,14 +550,15 @@ fn wraiths_come_only_at_night_in_fog_and_from_high_ground() {
 /// A bubble in Shentzlia where some ground is at the biome's wraith height
 /// and some lies between that and the usual 1,000 m. The temporary biome
 /// map v2 paints the valley floor below 1,000 m, so this band is off the
-/// Hylhaim road, on the high southern rim of the basin.
+/// valley road, on a slope of the basin. The 1 Jan 2027 sculpt moved that
+/// slope; the old window at (5210, 4240) now stands above 2,700 m.
 fn in_shentzlia_between(world: &mut World, gen: &WorldGen) -> Bubble {
     on_the_road(world, 60);
     let left = world.journey.expect("on the road");
     let per = gen.maps.height.grid.cells_per_pixel();
     let usual = i64::from(gen.maps.table.wraiths_from(None));
-    for py in 4240..4260 {
-        for px in 5210..5230 {
+    for py in 4008..4032 {
+        for px in 6136..6216 {
             let cell = gen
                 .maps
                 .height
