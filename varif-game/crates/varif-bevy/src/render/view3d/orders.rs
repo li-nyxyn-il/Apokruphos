@@ -24,7 +24,7 @@ use super::surface::SurfaceObjectId;
 use super::tactical::{
     canvas_point, canvas_ray, chunk_height, painted_as, pick_cell, FighterShape, TapScreen,
 };
-use super::townsfolk::PERSON_ID_BASE;
+use super::townsfolk::SURFACE_ID_MARK;
 use crate::game::skirmish::{cells_of, is_live, Skirmish};
 use crate::game::GameWorld;
 use crate::input::PointerGesture;
@@ -196,7 +196,7 @@ pub(crate) fn draw_the_orders(
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.0.clone()),
             Transform::from_translation(feet_position(&place, height + RING.1, origin)),
-            SurfaceObjectId(PERSON_ID_BASE),
+            SurfaceObjectId(SURFACE_ID_MARK),
             OrderShape,
             Name::new("Order"),
         ));

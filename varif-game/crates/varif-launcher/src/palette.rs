@@ -106,4 +106,38 @@ mod tests {
         assert_eq!((width, height), (256, 256));
         assert_eq!(rgba.len(), 256 * 256 * 4);
     }
+
+    /// Every swatch here is one of the palette's, so a change there shows.
+    #[test]
+    fn the_swatches_are_the_palettes() {
+        let json = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../varif-art/style/palette-v2.5.json"
+        ));
+        let swatches = [
+            VOID_INK,
+            WARM_BLACK,
+            LACE_BLACK,
+            CHARCOAL,
+            BRONZE_DARK,
+            ANTIQUE_BRONZE,
+            ORNAMENT_GOLD,
+            STAR_GOLD,
+            HIGHLIGHT_GOLD,
+            HEARTH_DARK,
+            CLOAK_MID,
+            CLOAK_BRIGHT,
+            CLIFF_TEAL,
+            BLUE_SHADE,
+            BLUE_MID,
+            SILVER_MID,
+            PALE_SILVER,
+            IVORY,
+            VALLEY_GREEN,
+        ];
+        for c in swatches {
+            let hex = format!("\"#{:02X}{:02X}{:02X}\"", c.r(), c.g(), c.b());
+            assert!(json.contains(&hex), "{hex} is not in palette v2.5");
+        }
+    }
 }

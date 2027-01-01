@@ -219,8 +219,11 @@ impl LauncherApp {
                         .fill(STAR_GOLD)
                         .stroke(Stroke::new(1.0, HIGHLIGHT_GOLD))
                         .min_size(Vec2::new(ui.available_width(), 34.0));
-                        let tip = game_spec(&self.workspace, &self.settings).display_command();
-                        if ui.add(btn).on_hover_text(tip).clicked() {
+                        let (workspace, settings) = (&self.workspace, &self.settings);
+                        let tip = |ui: &mut egui::Ui| {
+                            ui.label(game_spec(workspace, settings).display_command());
+                        };
+                        if ui.add(btn).on_hover_ui(tip).clicked() {
                             self.launch_game(ctx);
                         }
                     });
@@ -257,8 +260,11 @@ impl LauncherApp {
                         .fill(ANTIQUE_BRONZE)
                         .stroke(Stroke::new(1.0, ORNAMENT_GOLD))
                         .min_size(Vec2::new(ui.available_width(), 34.0));
-                        let tip = editor_spec(&self.workspace, &self.settings).display_command();
-                        if ui.add(btn).on_hover_text(tip).clicked() {
+                        let (workspace, settings) = (&self.workspace, &self.settings);
+                        let tip = |ui: &mut egui::Ui| {
+                            ui.label(editor_spec(workspace, settings).display_command());
+                        };
+                        if ui.add(btn).on_hover_ui(tip).clicked() {
                             self.launch_editor(ctx);
                         }
                     });
@@ -295,10 +301,13 @@ impl LauncherApp {
                         .fill(CLIFF_TEAL)
                         .stroke(Stroke::new(1.0, BLUE_MID))
                         .min_size(Vec2::new(ui.available_width(), 34.0));
-                        let tip =
-                            crate::workspace::interactive_cli_inner_spec(&self.workspace, &self.settings)
-                                .display_command();
-                        if ui.add(btn).on_hover_text(tip).clicked() {
+                        let (workspace, settings) = (&self.workspace, &self.settings);
+                        let tip = |ui: &mut egui::Ui| {
+                            let spec =
+                                crate::workspace::interactive_cli_inner_spec(workspace, settings);
+                            ui.label(spec.display_command());
+                        };
+                        if ui.add(btn).on_hover_ui(tip).clicked() {
                             self.launch_cli_terminal(ctx);
                         }
                     });
@@ -352,7 +361,8 @@ impl LauncherApp {
                     let edit = egui::TextEdit::singleline(&mut self.settings.data_dir)
                         .desired_width(180.0)
                         .hint_text("data");
-                    if ui.add(edit).changed() {
+                    // Saved once typing is done, not on every key.
+                    if ui.add(edit).lost_focus() {
                         settings_changed = true;
                     }
                     if ui.small_button("Reset").clicked() && self.settings.data_dir != "data" {
@@ -465,18 +475,15 @@ impl LauncherApp {
                                 .desired_width(110.0)
                                 .hint_text("yhlgrym"),
                         )
-                        .changed()
+                        .lost_focus()
                     {
                         settings_changed = true;
                     }
                     ui.label(RichText::new("Count:").size(12.0).color(ORNAMENT_GOLD));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.gen_npcs_count)
-                                .range(1..=1000),
-                        )
-                        .changed()
-                    {
+                    let count = ui.add(
+                        egui::DragValue::new(&mut self.settings.gen_npcs_count).range(1..=1000),
+                    );
+                    if settled(&count) {
                         settings_changed = true;
                     }
 
@@ -495,14 +502,12 @@ impl LauncherApp {
                         );
                     }
                     ui.label(RichText::new("Fights:").size(12.0).color(ORNAMENT_GOLD));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut self.settings.sim_fights_count)
-                                .range(1..=10_000)
-                                .speed(10.0),
-                        )
-                        .changed()
-                    {
+                    let fights = ui.add(
+                        egui::DragValue::new(&mut self.settings.sim_fights_count)
+                            .range(1..=10_000)
+                            .speed(10.0),
+                    );
+                    if settled(&fights) {
                         settings_changed = true;
                     }
                 });
@@ -691,4 +696,10 @@ fn card_frame(border: Color32) -> Frame {
         .stroke(Stroke::new(1.2, border))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(14))
+}
+
+/// Whether a number field has a new value to save: when a drag ends, or
+/// when a typed value is taken, but not on every frame of a drag.
+fn settled(response: &egui::Response) -> bool {
+    response.drag_stopped() || (response.changed() && !response.dragged())
 }

@@ -20,12 +20,14 @@
 //! Everything is whole numbers, so every machine makes the same streams.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
 use std::sync::{Arc, RwLock};
 
 use flate2::bufread::ZlibDecoder;
-use flate2::write::ZlibEncoder;
-use flate2::Compression;
+#[cfg(not(target_arch = "wasm32"))]
+use flate2::{write::ZlibEncoder, Compression};
 
 use crate::chunk::natural_ground;
 use crate::data::WorldFile;
@@ -115,6 +117,7 @@ impl Default for Lies {
 const ABOVE: i32 = 64;
 
 impl Node {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn to_grey(self) -> u16 {
         let (pond, high) = match self.lies {
             Lies::Below(cut) => (0, (cut + ABOVE).clamp(0, 255) as u16),
@@ -274,6 +277,7 @@ impl KeepClear {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn towns(&self) -> &[(WorldCell, WorldCell)] {
         &self.towns
     }
@@ -450,6 +454,7 @@ fn remember<K: Ord, V: Clone>(
 }
 
 /// Writes a whole number, seven bits to a byte.
+#[cfg(not(target_arch = "wasm32"))]
 fn write_number(out: &mut Vec<u8>, mut number: usize) {
     while number > 127 {
         out.push(number as u8 & 127 | 128);
@@ -604,6 +609,7 @@ impl Streams {
     /// third how much wider each pixel is than the one before, and the fourth
     /// how the water lies. The last has the ponds. So it takes a third of
     /// what a picture would.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn to_bytes(grid: MapGrid, seed: u64, base: &str, nodes: &[u16]) -> Vec<u8> {
         let survey = Streams::dry(grid, seed, base.to_string());
         let streams = |place: usize| nodes[place] >> 3 & 15 != 0;

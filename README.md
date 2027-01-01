@@ -53,7 +53,7 @@ Open the repository root as a vault in [Obsidian](https://obsidian.md). The desi
 
 ## Status
 
-Active work in progress. This section was last brought up to date on 23 Dec 2026, with `main` at PR #272.
+Active work in progress. This section was last brought up to date on 1 Jan 2027, with `main` at PR #359.
 
 The playable game is built in **Bevy 0.20** (`varif-bevy`). `varif-cli` remains the rules tester. All rules stay in the engine-free `varif-core`; Bevy only renders the world and sends commands. Everything runs on placeholder art: stand-in blocks for towns, and simple shapes for people and animals. The ground is Casimir's rough whole-world height sculpt, with Iyve's temporary full-world biome map v2 until he paints the real one.
 

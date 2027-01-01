@@ -162,6 +162,11 @@ impl ProcessManager {
                         child: Some(child),
                     });
                 } else {
+                    // The terminal runs on its own; wait on it in the
+                    // background so it is reaped when it closes.
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
                     self.push_note(
                         &spec.label,
                         LineKind::Success,
