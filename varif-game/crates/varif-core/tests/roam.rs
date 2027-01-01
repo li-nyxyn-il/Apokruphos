@@ -91,7 +91,7 @@ fn apart(a: WorldCell, b: WorldCell) -> i64 {
     i64::from(a.x - b.x).pow(2) + i64::from(a.y - b.y).pow(2)
 }
 
-/// The groups of a block of chunks around the middle of the road.
+/// The groups ten leagues along the road from Yhlgrym.
 fn groups(world: &mut World, gen: &WorldGen, day: u64, hour: u8) -> Vec<Vec<MobInstance>> {
     on_the_road(world, 600);
     let centre = Bubble::drop_in(world, gen).unwrap().centre;
@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        17_941_058_411_148_094_665
+        2_232_370_216_039_760_625
     );
 }
 
@@ -244,6 +244,8 @@ fn down_the_road(bubble: &Bubble, gen: &WorldGen) -> Vec<WorldCell> {
 #[test]
 fn creatures_come_and_go_with_the_chunks() {
     let (mut world, gen) = world_and_ground();
+    // Walk in daylight, when the valley's wolves won't interrupt the walk.
+    world.hour = 12;
     on_the_road(&mut world, 30);
     let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
     let mut bare_world = world.clone();
@@ -691,9 +693,9 @@ fn bison_let_the_party_come_and_deer_run_only_so_far() {
     let (mut world, gen) = world_and_ground();
     on_the_road(&mut world, 60);
     let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
-    let near = down_the_road(&bubble, &gen)[1];
-    put_beside(&mut bubble, "bison", 3, near);
+    // Keep the whole group within LOOKS_UP regardless of the road's heading.
     let from = bubble.party;
+    put_beside(&mut bubble, "bison", 3, from);
     let before = bubble.mobs.clone();
     assert!(bubble.advance_mobs(&world, 40 * ROAM_TICK).is_none());
     assert!(bubble.mobs.iter().all(|m| m.state == MobState::Alert));
@@ -703,7 +705,7 @@ fn bison_let_the_party_come_and_deer_run_only_so_far() {
         .zip(&before)
         .all(|(a, b)| a.cell == b.cell));
 
-    put_beside(&mut bubble, "deer", 3, near);
+    put_beside(&mut bubble, "deer", 3, from);
     let ran = (0..8).any(|_| {
         bubble.advance_mobs(&world, ROAM_TICK);
         bubble.mobs.iter().any(|m| m.state == MobState::Flee)

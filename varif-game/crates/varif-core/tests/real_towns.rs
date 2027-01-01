@@ -5,11 +5,42 @@
 mod common;
 use std::collections::BTreeSet;
 use std::path::Path;
-use varif_core::{load_world, read_world_dir, Command, TownCell, World};
+use varif_core::{
+    load_world, map_cell_centre, parse_world_file, read_world_dir, Command, Distance, MapCell,
+    RoadLine, RoadTrack, TownCell, World,
+};
 
 fn real_world() -> World {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/world");
     load_world(&read_world_dir(&dir).unwrap()).unwrap()
+}
+
+/// Use the real north gate, not the miniature town's. The winding gorge makes
+/// a league on the ground different from a league of travel along this road.
+#[test]
+fn yhlgrym_splits_the_valley_road_below_the_fork() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/world");
+    let file = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
+    let road = |from, to| {
+        file.roads
+            .iter()
+            .find(|r| r.from == from && r.to == to)
+            .unwrap()
+    };
+    let south = road("falls", "yhlgrym");
+    let north = road("yhlgrym", "atzhaim");
+    assert_eq!(south.leagues + north.leagues, Distance::from_leagues(101));
+    assert_eq!(south.shape.last(), north.shape.first());
+    let track = RoadTrack::of(&RoadLine::of(north, &file).unwrap());
+    let fork = track.nearest(map_cell_centre(MapCell::new(1251, 1133)));
+    let length = i64::from(north.leagues.walk_minutes());
+    let halfway = (fork * length + track.length()) / (2 * track.length());
+    let at = i64::from(north.leaguestones[0].at.walk_minutes());
+    assert_eq!(at, halfway);
+    assert_eq!(
+        track.cell_at(at * track.length() / length).map_cell(),
+        MapCell::new(1247, 1140)
+    );
 }
 
 /// Each town is as big as Casimir asked, its buildings are named for it, and

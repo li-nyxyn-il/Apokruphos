@@ -26,7 +26,7 @@ fn a_place_in_the_file_is_where_the_file_says() {
     let world = world();
     let layout = MapLayout::from_text(LAYOUT).unwrap();
     assert!(layout.has("yhlgrym"));
-    assert_eq!(spot(&world, &layout, "yhlgrym"), (1226.0, 1161.0));
+    assert_eq!(spot(&world, &layout, "yhlgrym"), (1245.0, 1147.0));
     assert_eq!(layout.positions(&world).len(), world.places.len());
     // A layout made from the file's entries lays out as the file does.
     let from_entries = MapLayout::new(entries(LAYOUT));

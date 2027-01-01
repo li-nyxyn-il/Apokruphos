@@ -305,15 +305,19 @@ fn losing_an_interpreter_never_leaves_a_quest_with_no_way_out() {
                 person: person(&world, "donold"),
             };
             world.apply(Command::Debug(leave)).unwrap();
-            let before = stage(&world, &quest.key);
             for someone in &quest.dialogue {
-                let id = person(&world, &someone.person);
-                assert!(!world.understanding(id).can_talk());
-                meet(&mut world, &someone.person);
-                world.apply(Command::Say { line: 0 }).unwrap();
-                world.apply(Command::EndConversation).unwrap();
+                // Waiting for a traveller on the longer Yhlgrym road can
+                // expire a feast. Test the greeting itself, and keep the
+                // original stage for the play-through after learning.
+                let mut visit = world.clone();
+                let id = person(&visit, &someone.person);
+                assert!(!visit.understanding(id).can_talk());
+                meet(&mut visit, &someone.person);
+                let before = stage(&visit, &quest.key);
+                visit.apply(Command::Say { line: 0 }).unwrap();
+                visit.apply(Command::EndConversation).unwrap();
+                assert_eq!(stage(&visit, &quest.key), before, "a greeting is no talk");
             }
-            assert_eq!(stage(&world, &quest.key), before, "a greeting is no talk");
             let player = world.player_id().unwrap();
             let sheet = world.people[player.index()].sheet.as_mut().unwrap();
             sheet.set_tongue_level(Tongue::Shentz, TALK_LEVEL);

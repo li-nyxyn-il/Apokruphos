@@ -126,7 +126,7 @@ fn the_party_walks_from_sthepenhall_to_atzhaim() {
         ]
     );
 
-    // 45 + 15 + 86 leagues at one league an hour: 146 hours, six days and 2 hours.
+    // 45 + 23 + 78 leagues at one league an hour: 146 hours, six days and 2 hours.
     assert_eq!(world.date.days_since(start), 6);
     assert_eq!(world.hour, 2);
     let days_passed = events
@@ -386,13 +386,13 @@ fn an_order_stops_after_its_hours_and_camp_does_not_walk() {
         events.last(),
         Some(Event::Traveled { distance, left, time, .. })
             if *distance == Distance::from_leagues(8)
-                && *left == Distance::from_leagues(78)
+                && *left == Distance::from_leagues(70)
                 && *time == GameMinutes::from_hours(8)
     ));
     let journey = world.journey.expect("the canyon is not finished");
     assert_eq!(
         (journey.length, journey.walked),
-        (Distance::from_leagues(86), Distance::from_leagues(8))
+        (Distance::from_leagues(78), Distance::from_leagues(8))
     );
     assert_eq!(world.party_at, yhlgrym, "the party has not arrived yet");
     assert_eq!(world.hour, (hour_before + 8) % 24);

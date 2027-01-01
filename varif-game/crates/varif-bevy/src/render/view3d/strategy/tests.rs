@@ -430,7 +430,7 @@ fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
         .find_place("yhlgrym")
         .unwrap();
     app.world_mut().resource_mut::<SelectedPlace>().0 = Some(yhlgrym);
-    app.world_mut().resource_mut::<StrategyView>().centre = Vec2::new(1226.0, 1161.0);
+    app.world_mut().resource_mut::<StrategyView>().centre = Vec2::new(1245.0, 1147.0);
     app.update();
 
     // At first the relief is up.
@@ -534,7 +534,7 @@ fn painted_parchment_map_toggle_swaps_cameras_and_tiles_preserving_state() {
     );
     assert_eq!(
         app.world().resource::<StrategyView>().centre,
-        Vec2::new(1226.0, 1161.0)
+        Vec2::new(1245.0, 1147.0)
     );
 }
 

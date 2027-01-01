@@ -88,22 +88,22 @@ fn every_town_stands_in_its_places_map_cell() {
     assert_eq!(warnings, Vec::new());
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     let grid = world.places[yhlgrym.index()].grid.as_ref().unwrap();
-    assert_eq!(grid.origin_cell().map_cell(), MapCell::new(1226, 1161));
+    assert_eq!(grid.origin_cell().map_cell(), MapCell::new(1245, 1147));
     assert_eq!(
         grid.world_cell((3, 2)),
         WorldCell::new(grid.origin.0 + 3, grid.origin.1 + 2)
     );
     // A town away from its place's map cell is a warning.
-    let moved = LAYOUT.replace("\"yhlgrym\": (1226, 1161)", "\"yhlgrym\": (1226, 1162)");
+    let moved = LAYOUT.replace("\"yhlgrym\": (1245, 1147)", "\"yhlgrym\": (1245, 1148)");
     assert_ne!(moved, LAYOUT);
     let warnings = map_layout_warnings(&world, &moved, MAP_WIDTH, MAP_HEIGHT).unwrap();
     assert_eq!(
         warnings,
         vec![DataWarning::TownOffItsMapCell {
             place: "yhlgrym".to_string(),
-            origin: (912_144, 863_784),
-            map_cell: (1226, 1161),
-            laid_at: (1226, 1162),
+            origin: (926_280, 853_368),
+            map_cell: (1245, 1147),
+            laid_at: (1245, 1148),
         }]
     );
     assert!(warnings[0].to_string().contains("744 cells"));

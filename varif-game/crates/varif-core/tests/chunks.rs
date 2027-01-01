@@ -66,7 +66,7 @@ fn chunk_at(map_cell: (i32, i32)) -> ChunkCoord {
 }
 
 const ATZHAIM: (i32, i32) = (1386, 1054);
-const YHLGRYM: (i32, i32) = (1226, 1161);
+const YHLGRYM: (i32, i32) = (1245, 1147);
 const STHEPENHALL: (i32, i32) = (1117, 1303);
 
 #[test]

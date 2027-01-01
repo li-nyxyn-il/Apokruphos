@@ -183,7 +183,7 @@ fn road_ends_at_a_town_start_at_its_gate() {
     let sthepenhall = gate_cell(&file, "sthepenhall", "falls").unwrap();
     assert_eq!(sthepenhall, WorldCell::new(831048, 969437));
     let yhlgrym = gate_cell(&file, "yhlgrym", "atzhaim").unwrap();
-    assert_eq!(yhlgrym, WorldCell::new(912154, 863784));
+    assert_eq!(yhlgrym, WorldCell::new(926290, 853368));
     let falls_sthepenhall = roads.line("falls", "sthepenhall").unwrap();
     assert_eq!(falls_sthepenhall.end(), sthepenhall);
     let falls_yhlgrym = roads.line("falls", "yhlgrym").unwrap();

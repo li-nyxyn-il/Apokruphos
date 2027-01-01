@@ -70,7 +70,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
     // 31 Dec tables hold fewer bison, so the slice towns see hundreds.
     assert!(kinds["bison"] > 200, "{kinds:?}");
     assert!(kinds["sheep"] > 20, "{kinds:?}");
-    assert_eq!(fnv1a(seen.as_bytes()), 1_056_546_639_331_569_570);
+    assert_eq!(fnv1a(seen.as_bytes()), 8_133_520_805_793_876_012);
 }
 
 /// A herd is one herd whoever looks for it, and grazes on without a jump from

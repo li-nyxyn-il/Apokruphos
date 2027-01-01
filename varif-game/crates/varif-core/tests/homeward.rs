@@ -200,10 +200,10 @@ fn bren_dismissed_in_atzhaim_is_on_the_road_home_then_in_yhlgrym() {
     assert_eq!(world.current_site(bren), None);
     assert!(!world.nearby_npcs().contains(&bren));
 
-    wait(&mut world, 75);
+    wait(&mut world, 67);
     assert_eq!(
         world.npc_position(bren),
-        Some(on_road(&world, "atzhaim", "yhlgrym", leagues(85)))
+        Some(on_road(&world, "atzhaim", "yhlgrym", leagues(77)))
     );
 
     wait(&mut world, 1);
@@ -270,8 +270,8 @@ fn a_rider_gets_home_sooner() {
         world.npc_position(bren),
         Some(on_road(&world, "atzhaim", "yhlgrym", ridden))
     );
-    // 86 leagues at 2 an hour: 43 hours in all.
-    wait(&mut world, 33);
+    // 78 leagues at 2 an hour: 39 hours in all.
+    wait(&mut world, 29);
     assert_eq!(
         world.current_site(bren).map(|(at, _)| at),
         Some(place(&world, "yhlgrym"))
@@ -315,7 +315,7 @@ fn with_no_schedule_a_dismissed_follower_walks_back_to_their_post() {
         Some(on_road(&world, "falls", "yhlgrym", leagues(5)))
     );
 
-    wait(&mut world, 10);
+    wait(&mut world, 18);
     assert_eq!(
         world.current_site(jhonnohj),
         Some((
@@ -328,8 +328,8 @@ fn with_no_schedule_a_dismissed_follower_walks_back_to_their_post() {
 #[test]
 fn home_he_waits_for_his_schedule_to_come_back_to_him() {
     let (mut world, bren) = recruited_at_yhlgrym(FIRST_LEG, "bren");
-    // A cycle of 120 hours: 30 at Yhlgrym's market, 15 on the road to the
-    // falls, 75 at the falls. He is dismissed as it begins.
+    // A cycle of 120 hours: 30 at Yhlgrym's market, 23 on the road to the
+    // falls, 67 at the falls. He is dismissed as it begins.
     let left = (120 - world.absolute_hour() % 120) % 120;
     wait(&mut world, left as u32);
     let (yhlgrym, falls) = (place(&world, "yhlgrym"), place(&world, "falls"));
@@ -352,7 +352,7 @@ fn home_he_waits_for_his_schedule_to_come_back_to_him() {
                         ..stay(yhlgrym, Some(market))
                     },
                     Span {
-                        hours: 15,
+                        hours: 23,
                         whereabouts: Whereabouts {
                             place: falls,
                             site: None,
@@ -363,7 +363,7 @@ fn home_he_waits_for_his_schedule_to_come_back_to_him() {
                         },
                     },
                     Span {
-                        hours: 75,
+                        hours: 67,
                         ..stay(falls, None)
                     },
                 ],
@@ -373,7 +373,7 @@ fn home_he_waits_for_his_schedule_to_come_back_to_him() {
     arrive_at(&mut world, "atzhaim");
     talk(&mut world, bren);
 
-    // 86 hours home; by then the schedule has him at the falls.
+    // 78 hours home; by then the schedule has him at the falls.
     wait(&mut world, 96);
     assert_eq!(scheduled(&world, bren), Some((falls, None)));
     assert_eq!(

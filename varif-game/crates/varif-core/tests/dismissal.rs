@@ -187,8 +187,10 @@ fn dismissal_gives_back_the_role_faction_and_post_from_before_joining() {
         "still here at once"
     );
     assert!(world.nearby_npcs().contains(&bren));
-    // Fifteen leagues back to Yhlgrym, a league an hour on foot.
-    world.apply(Command::Wait { hours: 14 }).unwrap();
+    // Still on the road an hour before reaching Yhlgrym.
+    let home = world.road_between(falls, before.at).unwrap();
+    let hours = time_on_foot(home.length).whole_hours() - 1;
+    world.apply(Command::Wait { hours }).unwrap();
     assert_eq!(world.current_site(bren), None, "on the road home");
     world.apply(Command::Wait { hours: 1 }).unwrap();
     let schedule = world.person(bren).unwrap().schedule.clone();
