@@ -170,10 +170,11 @@ fn shape_points_move_add_and_go_but_the_ends_stay() {
 fn dragging_a_shape_point_bends_the_road_in_one_undo_step() {
     let (mut state, _dir) = state();
     let roads = &state.world.doc.world().roads;
+    // Ground lines are edited by their nodes, not by dragging the map shape.
     let road = roads
         .iter()
-        .position(|r| r.from == "falls" && r.to == "yhlgrym")
-        .unwrap();
+        .position(|r| r.line.is_empty() && r.shape.len() > 2)
+        .expect("a traced road with an inner point");
     let p = roads[road].shape[1];
     state.world.table = WorldTable::Roads;
     state.world.road = Some(road);

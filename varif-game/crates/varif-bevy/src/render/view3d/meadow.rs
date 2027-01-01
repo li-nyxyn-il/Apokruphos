@@ -726,16 +726,16 @@ mod tests {
     use crate::render::view3d::ground::tests::slice_ground;
     use varif_core::WorldGen;
 
-    /// The shipped swards, and the chunks round the first cell of the road out
-    /// of Yhlgrym.
+    /// Keep sampling the same stretch of meadow below Yhlgrym, even when
+    /// the split between the two roads moves.
     fn valley() -> (WorldGen, Swards, ChunkCoord) {
         let gen = slice_ground();
         let greenery = parse_greenery(GREENERY_RON).unwrap();
         // A colour the palette does not have would panic here.
         let swards = Swards::new(&greenery, &gen.maps.table, &Palette::bundled());
-        let road = gen.roads.line("yhlgrym", "atzhaim").unwrap();
-        let chunk = road.points[2].chunk();
-        (gen, swards, chunk)
+        let bend = WorldCell::new(912516, 861924);
+        assert!(gen.roads.is_road(bend));
+        (gen, swards, bend.chunk())
     }
 
     fn keys(chunk: ChunkCoord) -> impl Iterator<Item = Key> {
