@@ -95,7 +95,7 @@ impl WorldGen {
     /// The generated world of `file` on `maps` for `seed`. For a game, the
     /// seed is the world's [`World::game_seed`].
     pub fn new(seed: u64, file: &WorldFile, maps: WorldMaps) -> WorldGen {
-        let maps = maps.with_water(&file.water);
+        let maps = maps.with_world(file);
         let stamps = Stamps::of(seed, file, &maps);
         let roads = RoadNet::of(file);
         WorldGen {

@@ -192,7 +192,7 @@ impl Session {
         let text =
             read_world_dir(world_dir).map_err(|e| format!("{}: {e}", world_dir.display()))?;
         let file = parse_world_file(&text).map_err(|e| e.to_string())?;
-        let maps = maps.with_water(&file.water);
+        let maps = maps.with_world(&file);
         Ok(Session {
             world_dir: world_dir.to_path_buf(),
             seed,
@@ -229,7 +229,7 @@ impl Session {
         if water {
             let touched = water_changed(&self.laid.water, &file.water);
             let laid = Water::of(&file.water);
-            self.bare.water = laid.clone();
+            self.bare.lay_water(laid.clone());
             self.sculptor.set_water(laid);
             self.redraw(&touched);
             // A town stands on the ground under it, water and all.
@@ -423,7 +423,7 @@ impl Session {
         let maps_dir = self.world_dir.join("maps");
         let fresh = WorldMaps::read(&maps_dir)
             .map_err(|e| format!("world/maps: {e}"))?
-            .with_water(&self.laid.water);
+            .with_world(&self.laid);
         let base = base_of(&maps_dir)?;
         let leftovers = clear_preview(self.seed, self.sculptor.maps(), &fresh, lo, hi);
         Ok(ClearOffer {

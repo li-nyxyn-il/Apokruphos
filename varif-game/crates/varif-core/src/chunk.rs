@@ -18,8 +18,9 @@
 //!   marked [`CLIFF`], and a person cannot step between them. This is the
 //!   town rule for heights ([`crate::TownGrid::connects`]); a generated ramp
 //!   is only a slope, never the town's stairs that join any step.
-//! - **Water.** Until the river and lake layer exists, a cell is [`WATER`]
-//!   where its painted height is at or below sea level: the sea.
+//! - **Water.** A cell is [`WATER`] where its painted height is at or below
+//!   sea level, and in the rivers and lakes of [`crate::water`] and the
+//!   streams and ponds of [`crate::streams`]. The ground is cut to hold them.
 //! - **Biome.** Each cell reads the biome map at a point moved a little from
 //!   itself: a smooth seeded warp and a per-cell seeded jitter. Borders
 //!   between biomes then wander and dither instead of following the map's
@@ -148,7 +149,9 @@ pub const WATER: u8 = 4;
 /// The flag of a road cell (step 30, [`crate::road_raster`]): always
 /// walkable.
 pub const ROAD: u8 = 8;
-/// The flag of a road cell on water: a bridge, the default crossing.
+/// The flag of water a person can cross. With [`ROAD`] it is a bridge, the
+/// default crossing; without it the water is shallow and is waded
+/// ([`is_ford`]).
 pub const BRIDGE: u8 = 16;
 /// The flag of a road cell graded as stairs or a switchback, where the road
 /// climbs more than a step between two of its cells: it joins its next-door
@@ -249,7 +252,7 @@ impl Chunk {
 
     /// True when cell `(x, y)` is a road cell on water.
     pub fn bridge(&self, x: u32, y: u32) -> bool {
-        self.flags(x, y) & BRIDGE != 0
+        self.flags(x, y) & (BRIDGE | ROAD) == BRIDGE | ROAD
     }
 
     /// True when cell `(x, y)` is a road cell graded as stairs, or a town
@@ -397,9 +400,14 @@ pub fn ground_joins(a: i16, b: i16) -> bool {
 }
 
 /// True when a cell with these flags can be stood on: dry ground that is not
-/// [`BLOCKED`], or a road cell (a bridge over water included).
+/// [`BLOCKED`], a road cell (a bridge over water included), or a ford.
 pub fn cell_walkable(flags: u8) -> bool {
-    flags & BLOCKED == 0 && (flags & WATER == 0 || flags & ROAD != 0)
+    flags & BLOCKED == 0 && (flags & WATER == 0 || flags & (ROAD | BRIDGE) != 0)
+}
+
+/// True when a cell with these flags is shallow water, which is waded.
+pub fn is_ford(flags: u8) -> bool {
+    flags & (WATER | BRIDGE | ROAD) == WATER | BRIDGE
 }
 
 /// True when two next-door cells, each given as its height and flags, join:
@@ -416,7 +424,13 @@ pub fn cells_join(a: (i16, u8), b: (i16, u8)) -> bool {
 /// level. So an edit can raise a shore out of the sea or sink a cell into
 /// it. Rivers and lakes are water whatever the ground.
 pub fn is_water(cell: WorldCell, maps: &WorldMaps) -> bool {
-    is_sea(cell, maps) || maps.water.wet(cell, 0)
+    is_sea(cell, maps) || maps.wet(cell, 0)
+}
+
+/// True when a cell of water is shallow enough to wade: a stream or a small
+/// river, or a ford of a bigger one, and no deeper water.
+fn is_shallow(cell: WorldCell, maps: &WorldMaps) -> bool {
+    !is_sea(cell, maps) && !maps.water.wet(cell, 0) && maps.streams.shallow(cell, maps)
 }
 
 fn is_sea(cell: WorldCell, maps: &WorldMaps) -> bool {
@@ -426,14 +440,14 @@ fn is_sea(cell: WorldCell, maps: &WorldMaps) -> bool {
 /// The ground at a cell with the rivers, the lakes and their banks on it
 /// ([`crate::water`]), in sixteenths of a step. They stop at the sea.
 fn with_water(cell: WorldCell, maps: &WorldMaps, ground: i64, least: i32) -> i64 {
-    if maps.water.is_empty() || is_sea(cell, maps) {
+    if maps.water.is_empty() && maps.streams.is_empty() || is_sea(cell, maps) {
         return ground;
     }
     let laid_back = match maps.landforms.in_gorge(cell) {
         true => GORGE_BANK,
         false => BANK,
     };
-    maps.water.shape(cell, ground, least, laid_back)
+    maps.shape_water(cell, ground, least, laid_back)
 }
 
 /// How many cells from a river in a gorge the ground is let down to it.
@@ -534,6 +548,9 @@ pub(crate) fn generate_chunk_with_heights(
             let cell = origin.offset(x as i32 - 1, y as i32 - 1);
             if is_water(cell, maps) {
                 flag |= WATER;
+                if is_shallow(cell, maps) {
+                    flag |= BRIDGE;
+                }
             }
             biome.push(ground_biome(seed, cell, maps));
             overlay.push(ground_overlay(seed, cell, maps));
@@ -560,16 +577,8 @@ pub(crate) fn generate_chunk_with_heights(
 /// rounded to the nearest step. A cell off the maps
 /// takes the height of the nearest edge of the maps.
 pub fn ground_height(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i16 {
-    let painted = painted_sub_steps(cell, maps);
-    let relief: i64 = RELIEF
-        .iter()
-        .enumerate()
-        .map(|(i, octave)| value_noise(seed, TAG_RELIEF, i as u64, *octave, cell))
-        .sum();
-    let macro_relief = macro_sub_steps(seed, cell, maps, 1);
-    let edit = edit_sub_steps(cell, maps);
-    let land = maps.landforms.shape(cell, painted + macro_relief, 0);
-    let ground = with_water(cell, maps, land + relief + edit, 0);
+    let ground = natural_ground(seed, cell, maps) + edit_sub_steps(cell, maps);
+    let ground = with_water(cell, maps, ground, 0);
     let steps = (ground + SUB / 2).div_euclid(SUB);
     steps.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
@@ -593,10 +602,29 @@ pub const SUB_STEPS: i32 = SUB as i32;
 /// used, so every machine and `wasm32` agree.
 pub fn ground_height_coarse(seed: u64, maps: &WorldMaps, cell: WorldCell, lod: u32) -> i32 {
     let spacing = 1i64 << (lod + 1).min(40);
-    let land = painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing);
-    let height = maps.landforms.shape(cell, land, lod) + edit_sub_steps(cell, maps);
+    let height = natural_coarse(seed, cell, maps, spacing) + edit_sub_steps(cell, maps);
     let height = with_water(cell, maps, height, far_width(lod));
     height.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// The ground at a cell as the maps and the seed alone make it, in sixteenths
+/// of a step: no terrain edits and no water. The streams find their way over
+/// it ([`crate::streams`]).
+pub(crate) fn natural_ground(seed: u64, cell: WorldCell, maps: &WorldMaps) -> i64 {
+    let relief: i64 = RELIEF
+        .iter()
+        .enumerate()
+        .map(|(i, octave)| value_noise(seed, TAG_RELIEF, i as u64, *octave, cell))
+        .sum();
+    natural_coarse(seed, cell, maps, 1) + relief
+}
+
+/// [`natural_ground`] as it looks from far off: no local relief, and only the
+/// macro relief on lattices of at least `spacing` cells.
+pub(crate) fn natural_coarse(seed: u64, cell: WorldCell, maps: &WorldMaps, spacing: i64) -> i64 {
+    let land = painted_sub_steps(cell, maps) + macro_sub_steps(seed, cell, maps, spacing);
+    let lod = spacing.max(1).ilog2().saturating_sub(1);
+    maps.landforms.shape(cell, land, lod)
 }
 
 /// The macro relief at a cell, in sixteenths of a step: the octaves of

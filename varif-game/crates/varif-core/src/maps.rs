@@ -27,12 +27,14 @@
 //! some larger). Everything here is integers, so every machine reads the
 //! same heights.
 
+use crate::data::WorldFile;
 use crate::edits::TerrainEdits;
 use crate::knowledge::MapCell;
 use crate::landforms::Landforms;
 use crate::packed_heights::unpack;
 use crate::space::{WorldCell, CELLS_PER_MAP_CELL, MAP_HEIGHT, MAP_WIDTH};
-use crate::water::{Water, WaterData};
+use crate::streams::{KeepClear, Streams};
+use crate::water::{Banks, Water, WaterData};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::Cursor;
@@ -54,6 +56,9 @@ pub const BIOME_SIDECAR: &str = "biome.ron";
 pub const BIOME_TABLE: &str = "biome_table.ron";
 /// The overlay map, which a maps folder may leave out.
 pub const OVERLAY_PNG: &str = "overlay.png";
+/// The streams `varif survey-water` worked out from the height map, which a
+/// maps folder may leave out.
+pub const STREAMS_FILE: &str = "streams.bin";
 /// The landforms file's name in the maps folder, where there is one.
 pub const LANDFORMS: &str = "landforms.ron";
 
@@ -66,6 +71,8 @@ pub enum MapError {
     Png { file: String, message: String },
     /// A sidecar or the biome table is not valid RON of the right shape.
     Parse { file: String, message: String },
+    /// The streams were not worked out for a map like this.
+    BadStreams { message: String },
     /// The height map packed for the web build is cut short.
     Packed { file: String },
     /// The height map is not 16-bit greyscale.
@@ -121,6 +128,7 @@ impl fmt::Display for MapError {
             MapError::Io { file, message } => write!(f, "{file}: {message}"),
             MapError::Png { file, message } => write!(f, "{file}: not a readable PNG: {message}"),
             MapError::Parse { file, message } => write!(f, "{file}: {message}"),
+            MapError::BadStreams { message } => write!(f, "{STREAMS_FILE}: {message}"),
             MapError::Packed { file } => write!(f, "{file}: the packed copy of it is cut short"),
             MapError::NotGrey16 { file, found } => write!(
                 f,
@@ -360,6 +368,10 @@ pub struct Biome {
     /// out, it is [`crate::combat::MOUNTAIN_ELEVATION`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wraiths_from: Option<u32>,
+    /// How much of a stream its rain makes, in hundredths of what falls on
+    /// green country; 100 where it is left out. `varif survey-water` reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runoff: Option<u32>,
 }
 
 /// One overlay, such as farmland, and its colour on the overlay map, which is
@@ -715,6 +727,9 @@ pub struct WorldMaps {
     /// Rivers and lakes, from the world file. Empty unless
     /// [`WorldMaps::with_water`] adds some, and none change nothing.
     pub water: Water,
+    /// The streams, rivers and ponds worked out from the height map
+    /// ([`crate::streams`]), where the maps folder has them.
+    pub streams: Streams,
     /// Gorges and buttes, too fine for the height map. Empty unless
     /// [`WorldMaps::with_landforms`] adds some, and none change nothing.
     pub landforms: Landforms,
@@ -756,6 +771,7 @@ impl WorldMaps {
             overlay: None,
             edits: TerrainEdits::new(),
             water: Water::default(),
+            streams: Streams::default(),
             landforms: Landforms::default(),
         })
     }
@@ -777,8 +793,32 @@ impl WorldMaps {
 
     /// These maps with the rivers and lakes of a world file on them.
     pub fn with_water(mut self, water: &WaterData) -> WorldMaps {
-        self.water = Water::of(water);
+        self.lay_water(Water::of(water));
         self
+    }
+
+    /// Puts other rivers and lakes on the ground.
+    pub fn lay_water(&mut self, water: Water) {
+        self.water = water;
+        // Streams end where they meet a river drawn by hand.
+        self.streams = self.streams.afresh();
+    }
+
+    /// These maps with the water of a world file, and with streams that keep
+    /// off its towns and cross its roads as seldom as they can.
+    pub fn with_world(mut self, file: &WorldFile) -> WorldMaps {
+        self.streams = self.streams.keeping(KeepClear::of(file));
+        self.with_water(&file.water)
+    }
+
+    /// These maps with the streams in the bytes of [`STREAMS_FILE`], or with
+    /// none.
+    pub fn with_streams(mut self, bytes: Option<&[u8]>) -> Result<WorldMaps, MapError> {
+        self.streams = bytes
+            .map(|bytes| Streams::from_bytes(bytes, self.height.grid))
+            .transpose()?
+            .unwrap_or_default();
+        Ok(self)
     }
 
     /// These maps with the gorges and buttes of a landforms file on them, or
@@ -792,10 +832,43 @@ impl WorldMaps {
         Ok(self)
     }
 
+    /// True when a cell is in a river, a lake, a stream or a pond, and not
+    /// only the sea. `least` is as for [`Water::wet`].
+    pub fn wet(&self, cell: WorldCell, least: i32) -> bool {
+        self.water.wet(cell, least) || self.streams.wet(cell, least, self)
+    }
+
+    /// The ground's height at a cell, in sixteenths of a step, with the water
+    /// and its banks: `natural` where there is none near. `laid_back` is how
+    /// many cells from the water higher ground is let down to it: [`BANK`],
+    /// or a few where cliffs stand by the river.
+    ///
+    /// [`BANK`]: crate::water::BANK
+    pub(crate) fn shape_water(&self, cell: WorldCell, natural: i64, least: i32, laid_back: i32) -> i64 {
+        let mut banks = Banks::new(laid_back);
+        self.water.bank(cell, least, &mut banks);
+        self.streams.bank(cell, least, self, &mut banks);
+        banks.shape(natural)
+    }
+
     /// Reads the five files of a maps folder, such as `data/world/maps`, and
-    /// its overlay map and landforms if it has them.
+    /// its overlay map, landforms and streams if it has them.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
+        let maps = WorldMaps::read_bare(dir)?;
+        let path = dir.join(STREAMS_FILE);
+        let png = (path.exists().then(|| std::fs::read(path)).transpose()).map_err(|e| {
+            MapError::Io {
+                file: STREAMS_FILE.to_string(),
+                message: e.to_string(),
+            }
+        })?;
+        maps.with_streams(png.as_deref())
+    }
+
+    /// Reads a maps folder without its streams, to work them out anew.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_bare(dir: &std::path::Path) -> Result<WorldMaps, MapError> {
         let bytes = |name: &str| {
             std::fs::read(dir.join(name)).map_err(|e| MapError::Io {
                 file: name.to_string(),
@@ -810,6 +883,10 @@ impl WorldMaps {
                 })
             })
         };
+        let maybe = |name: &str| match dir.join(name).exists() {
+            true => bytes(name).map(Some),
+            false => Ok(None),
+        };
         WorldMaps::from_parts(
             &bytes(HEIGHT_PNG)?,
             &text(HEIGHT_SIDECAR)?,
@@ -817,13 +894,7 @@ impl WorldMaps {
             &text(BIOME_SIDECAR)?,
             &text(BIOME_TABLE)?,
         )?
-        .with_overlay(
-            match dir.join(OVERLAY_PNG).exists() {
-                true => Some(bytes(OVERLAY_PNG)?),
-                false => None,
-            }
-            .as_deref(),
-        )?
+        .with_overlay(maybe(OVERLAY_PNG)?.as_deref())?
         .with_landforms(
             match dir.join(LANDFORMS).exists() {
                 true => Some(text(LANDFORMS)?),

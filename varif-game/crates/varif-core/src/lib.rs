@@ -38,6 +38,8 @@ pub mod crossing;
 pub mod data;
 pub mod deeds;
 pub mod dialogue;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod drainage;
 pub mod edits;
 pub mod encounter;
 pub mod ending;
@@ -101,6 +103,7 @@ pub mod stable;
 pub mod stamp;
 pub mod standing_camp;
 pub mod staying;
+pub mod streams;
 pub mod sun;
 pub mod talks;
 pub mod taming;
@@ -164,7 +167,7 @@ pub use checks::{
 };
 pub use chunk::{
     biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
-    ground_height_coarse, ground_joins, is_water, overlay_of, Chunk, BRIDGE, CLIFF, RAMP, ROAD,
+    ground_height_coarse, ground_joins, is_ford, is_water, overlay_of, Chunk, BRIDGE, CLIFF, RAMP, ROAD,
     STAIRS, STAMP, SUB_STEPS, WATER,
 };
 pub use command::{
@@ -193,6 +196,8 @@ pub use dialogue::{
     default_tree, Action, Choice, Compare, Condition, DialogueTree, Entry, Frame, Node, Sprite,
     Topic, TopicPlace, DEFAULT_START,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use drainage::{survey_base, survey_water, Found};
 pub use edits::{
     edits_file_stem, height_base, BiomeEdit, ChunkEdits, EditsError, HeightEdit, TerrainEdits,
     EDITS_DIR, EDITS_FORMAT,
@@ -236,7 +241,7 @@ pub use lighting::{
 };
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
-    Overlay, OverlayMap, WorldMaps, OVERLAY_PNG, STEP_METRES,
+    Overlay, OverlayMap, WorldMaps, HEIGHT_PNG, OVERLAY_PNG, STEP_METRES, STREAMS_FILE,
 };
 pub use marks::{new_mark_key, MapMark, MarkedSpot};
 pub use materials::{

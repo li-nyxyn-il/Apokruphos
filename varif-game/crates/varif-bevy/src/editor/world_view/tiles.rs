@@ -22,7 +22,7 @@ use bevy::prelude::{Color, Mesh};
 use varif_core::chunk::BLOCKED;
 use varif_core::town::TownCell;
 use varif_core::{
-    biome_of, cell_walkable, far_width, generate_chunk_stamped, is_water, overlay_of, ChunkCoord,
+    biome_of, cell_walkable, far_width, generate_chunk_stamped, is_ford, is_water, overlay_of, ChunkCoord,
     WorldCell, CELLS_PER_MAP_CELL, CHUNK_SIZE, CLIFF, MAP_HEIGHT, MAP_WIDTH, RAMP, STAIRS,
 };
 
@@ -369,7 +369,7 @@ pub fn build(key: TileKey, look: Look, ground: &GroundNow) -> TileMesh {
                 None
             };
             // From far off a river is drawn wide enough to be seen.
-            let river = town.is_none() && ground.maps.water.wet(cell, far_width(key.level.into()));
+            let river = town.is_none() && ground.maps.wet(cell, far_width(key.level.into()));
             let sea = !river && town.is_none() && is_water(cell, &ground.maps);
             let water = sea || river || matches!(town, Some((TownCell::Water, _)));
             let light = if sea || river {
@@ -614,7 +614,7 @@ fn walk_flags(key: TileKey, ground: &GroundNow) -> Vec<u8> {
 fn walk_colour(flags: u8, water: [f32; 3]) -> [f32; 3] {
     if flags & BLOCKED != 0 {
         [0.01, 0.01, 0.01]
-    } else if flags & varif_core::WATER != 0 && !cell_walkable(flags) {
+    } else if flags & varif_core::WATER != 0 && (!cell_walkable(flags) || is_ford(flags)) {
         water
     } else if flags & CLIFF != 0 {
         [0.6, 0.05, 0.03]

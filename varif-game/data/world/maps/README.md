@@ -13,6 +13,7 @@ exported maps go into GitHub. Do not commit `.blend` files.
 | `biome_table.ron` | The 13 biomes and their map colours. |
 | `scatter.ron` | What grows on each biome, and in what groves and drifts. |
 | `landforms.ron` | Gorges and buttes, too fine for a height map whose pixel is 372 m. The game lays them over whatever `height.png` holds (`varif_core::landforms`). Optional. |
+| `streams.bin` | Where rain runs off the ground above: streams, side rivers and ponds. Made by `survey-water`, never by hand. Optional: without it the world has only the rivers and lakes of `water.ron`. |
 
 The slice export (760 x 720, scale 2, offset `(2120, 2000)`) is a regional
 cut of the same sculpt. The game uses the full map.
@@ -57,8 +58,10 @@ this:
    `(0, 0)`.
    Nothing else needs changing: the web build packs its own smaller copy
    from this PNG, and stops if a single height differs.
-5. Run `cargo run -- check-data --strict data` from `varif-game/`.
-6. Confirm the peak: load the maps and read `HeightMap::metres` at the
+5. Run `cargo run --release -- survey-water` from `varif-game/`, so the
+   streams and ponds follow the new ground (see below).
+6. Run `cargo run -- check-data --strict data`.
+7. Confirm the peak: load the maps and read `HeightMap::metres` at the
    peak pixel. Then generate the ground there: local relief is at most
    4 m, and mountain macro relief can raise a crest by about 173 m or
    carve about 87 m. Chunk heights are `i16` steps (1 m), so 12,192 m
@@ -72,6 +75,22 @@ Hand-made corrections live in `data/world/edits/heights/` as offsets on
 top of whatever `height.png` generates. Replacing the height map does
 not wipe those edits. An edit's optional `base` hash is only a warning
 when it no longer matches.
+
+## Streams, side rivers and ponds
+
+`cargo run --release -- survey-water` works out where rain runs over the
+whole height map and writes `streams.bin`. It takes about two and a half
+minutes. Run it again after any change to `height.png`, `landforms.ron`,
+the biome map, the rivers and lakes of `water.ron`, or where towns stand.
+`check-data` warns when the ground has changed since the last survey. It
+does not notice the other changes.
+
+- Water follows the lowest way down to a river, a lake or the sea. The
+  rivers in `water.ron` are kept, and streams run into them.
+- A hollow more than 40 m deep with no way out holds a lake. A shallower one
+  is filled or cut through.
+- How much runs off each biome is `runoff` in `biome_table.ron`. Lower it
+  for fewer streams. The values are placeholders.
 
 ## The finer pass from the falls to Atzhaim
 

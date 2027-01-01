@@ -16,6 +16,8 @@ ron.workspace = true
 # Reads and writes the height and biome maps (C2). Pure Rust, so the web
 # build keeps it.
 png = "0.18"
+# Packs the streams (data/world/maps/streams.bin). Pure Rust, too.
+flate2 = "1"
 
 # build.rs reads height.png with it, to pack it for the web build.
 [build-dependencies]

@@ -5934,6 +5934,7 @@ dependencies = [
 name = "varif-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "png",
  "ron",
  "serde",

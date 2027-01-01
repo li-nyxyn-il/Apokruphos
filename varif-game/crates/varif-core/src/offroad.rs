@@ -28,7 +28,7 @@
 //! ([`crate::nav::Hierarchy`], [`Entrances::Sparse`] as decided 10 Dec), and
 //! [`travel_route`] walks it as off-road steps, one map cell at a time.
 
-use crate::chunk::ROAD;
+use crate::chunk::{is_ford, ROAD};
 use crate::command::{Command, CommandError, Event};
 use crate::knowledge::MapCell;
 use crate::maps::WorldMaps;
@@ -81,6 +81,9 @@ pub fn biome_terrain(key: &str) -> Terrain {
 pub fn step_terrain(flags: u8, field: Option<Terrain>) -> Terrain {
     if flags & ROAD != 0 {
         Terrain::Road
+    } else if is_ford(flags) {
+        // Wading is slow. ASSUMPTION: as slow as rough ground.
+        Terrain::Rough
     } else {
         field.unwrap_or(Terrain::Rough)
     }

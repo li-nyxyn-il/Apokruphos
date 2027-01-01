@@ -60,7 +60,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::calendar::Date;
-use crate::chunk::{cell_walkable, cells_join, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER};
+use crate::chunk::{
+    cell_walkable, cells_join, is_ford, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER,
+};
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
 use crate::favor::Beyond;
@@ -337,10 +339,11 @@ fn chunk_fields(coord: ChunkCoord) -> [u64; 2] {
 }
 
 /// Whether a creature can stand on a cell with these flags: ground a person
-/// can stand on that is not water (nor a bridge over it), a cliff's edge or
-/// inside a town.
+/// can stand on that is not a bridge, a cliff's edge or inside a town. It
+/// wades shallow water, as people do.
 pub fn can_stand(flags: u8) -> bool {
-    cell_walkable(flags) && flags & (WATER | CLIFF | BLOCKED | STAMP) == 0
+    let dry = flags & WATER == 0 || is_ford(flags);
+    dry && cell_walkable(flags) && flags & (CLIFF | BLOCKED | STAMP) == 0
 }
 
 /// The four cells next door, in the order the draws count them.

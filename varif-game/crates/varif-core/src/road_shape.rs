@@ -26,6 +26,7 @@ use crate::nav::{astar, NavGrid, BLOCKED};
 use crate::space::{map_cell_centre, CELLS_PER_MAP_CELL};
 use crate::town::WALK_CELLS_PER_MINUTE;
 use crate::units::{Distance, Terrain, TravelMode};
+use std::collections::BTreeSet;
 use std::io::Cursor;
 
 /// The slice's three roads, as `roads.ron` names their ends (`from`, `to`):
@@ -75,7 +76,12 @@ pub struct StrategicImage {
     pub height: u32,
     /// Each pixel's brightness, 0 to 255, row by row from the top left.
     brightness: Vec<u8>,
+    /// The pixels painted as water, by their place in the image.
+    water: BTreeSet<u32>,
 }
+
+/// How much bluer than red a pixel painted as water is.
+const BLUER: u8 = 5;
 
 impl StrategicImage {
     /// An image from each pixel's brightness, row by row.
@@ -88,6 +94,7 @@ impl StrategicImage {
             width,
             height,
             brightness,
+            water: BTreeSet::new(),
         }
     }
 
@@ -110,8 +117,12 @@ impl StrategicImage {
         };
         let (width, height) = (frame.width, frame.height);
         let mut brightness = Vec::with_capacity(width as usize * height as usize);
+        let mut water = BTreeSet::new();
         for row in data.chunks(frame.line_size).take(height as usize) {
             for pixel in row.chunks(channels).take(width as usize) {
+                if channels >= 3 && pixel[2] > pixel[0].saturating_add(BLUER) {
+                    water.insert(brightness.len() as u32);
+                }
                 brightness.push(if channels < 3 {
                     pixel[0]
                 } else {
@@ -128,7 +139,25 @@ impl StrategicImage {
             width,
             height,
             brightness,
+            water,
         })
+    }
+
+    /// Whether a pixel is painted as water, or is where a road or a letter
+    /// one pixel wide goes over it.
+    pub fn water(&self, cell: MapCell) -> bool {
+        let painted = |dx: i32, dy: i32| {
+            let (x, y) = (cell.x + dx, cell.y + dy);
+            x >= 0
+                && y >= 0
+                && x < self.width as i32
+                && y < self.height as i32
+                && self.water.contains(&(y as u32 * self.width + x as u32))
+        };
+        painted(0, 0)
+            || [(1, 0), (0, 1), (1, 1), (1, -1)]
+                .into_iter()
+                .any(|(dx, dy)| painted(dx, dy) && painted(-dx, -dy))
     }
 
     /// The brightness of a pixel, or `None` off the image.

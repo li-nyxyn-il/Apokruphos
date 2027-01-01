@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use varif_core::{
-    cell_walkable, cells_join, BiomeTable, Chunk, ChunkCoord, BRIDGE, CHUNK_SIZE, STAIRS, STAMP,
+    cell_walkable, cells_join, is_ford, BiomeTable, Chunk, ChunkCoord, BRIDGE, CHUNK_SIZE, STAIRS, STAMP,
     STEP_METRES, WATER,
 };
 
@@ -63,6 +63,16 @@ const SIDE: i32 = CHUNK_SIZE;
 
 /// The flags of a cell that is drawn as a flat top at its own height.
 const FLAT: u8 = BRIDGE | STAIRS | STAMP;
+
+/// Whether a cell with these flags is drawn flat. A stream's shallow water
+/// slopes with its bed.
+fn flat(flags: u8) -> bool {
+    flags & FLAT != 0 && !is_ford(flags)
+}
+
+/// How deep whoever wades a stream stands in it, in steps: to the shins.
+/// ASSUMPTION: 35 cm.
+const WADE: f32 = 0.35;
 
 /// A chunk and the eight around it, which its mesh reads along its edges.
 #[derive(Clone)]
@@ -384,7 +394,7 @@ impl TerrainMesh {
 /// flat tops or a flat top and ground at the same height, or two cells of
 /// ground within a step of each other.
 fn smooth(a: (i16, u8), b: (i16, u8)) -> bool {
-    match (a.1 & FLAT != 0, b.1 & FLAT != 0) {
+    match (flat(a.1), flat(b.1)) {
         (false, false) => a.0.abs_diff(b.0) <= 1,
         _ => a.0 == b.0,
     }
@@ -421,7 +431,7 @@ fn joined(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> impl Iterator<
 /// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`.
 fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
     let me = n.cell(x, y);
-    if me.1 & FLAT != 0 {
+    if flat(me.1) {
         return f32::from(me.0);
     }
     let group: Vec<(i16, u8)> = joined(n, x, y, kx, ky)
@@ -429,7 +439,7 @@ fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
         .collect();
     let flats: Vec<i16> = group
         .iter()
-        .filter(|cell| cell.1 & FLAT != 0)
+        .filter(|cell| flat(cell.1))
         .map(|cell| cell.0)
         .collect();
     if let Some(&first) = flats.first() {
@@ -439,7 +449,7 @@ fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
     }
     let ground: Vec<f32> = group
         .iter()
-        .filter(|cell| cell.1 & FLAT == 0)
+        .filter(|cell| !flat(cell.1))
         .map(|cell| f32::from(cell.0))
         .collect();
     ground.iter().sum::<f32>() / ground.len() as f32
@@ -465,7 +475,25 @@ pub fn surface_height(n: &Neighbourhood, x: i32, y: i32, fx: f32, fy: f32) -> f3
     let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
     let north = nw + (ne - nw) * fx;
     let south = sw + (se - sw) * fx;
-    north + (south - north) * fy
+    north + (south - north) * fy - wading(n, x, y, fx, fy)
+}
+
+/// How far below the water's face its bed is at a point of a cell, in steps:
+/// nothing at the water's edge, and [`WADE`] where there is shallow water all
+/// round.
+fn wading(n: &Neighbourhood, x: i32, y: i32, fx: f32, fy: f32) -> f32 {
+    let ford = |x: i32, y: i32| is_ford(n.cell(x, y).1);
+    if !ford(x, y) {
+        return 0.0;
+    }
+    let deep = |kx: i32, ky: i32| {
+        let (kx, ky) = (x + kx, y + ky);
+        let round = [(kx - 1, ky - 1), (kx, ky - 1), (kx - 1, ky), (kx, ky)];
+        f32::from(u8::from(round.into_iter().all(|(x, y)| ford(x, y))))
+    };
+    let north = deep(0, 0) * (1.0 - fx) + deep(1, 0) * fx;
+    let south = deep(0, 1) * (1.0 - fx) + deep(1, 1) * fx;
+    WADE * (north + (south - north) * fy)
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -532,7 +560,7 @@ pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) 
     // The ground's own light: each corner faces the middle way of the cells
     // joined there, so gentle ground is not a patchwork of lit and dark cells.
     let normal_at = |x: i32, y: i32, (kx, ky): (i32, i32)| {
-        if n.cell(x, y).1 & FLAT != 0 {
+        if flat(n.cell(x, y).1) {
             return normalise(facing[place(x, y)]);
         }
         let sum = joined(n, x, y, kx, ky)
@@ -832,19 +860,19 @@ mod tests {
             for x in 0..SIDE {
                 let (height, flags) = n.cell(x, y);
                 let here = corners(&n, x, y);
-                if flags & FLAT != 0 {
+                if flat(flags) {
                     roads += 1;
                     assert_eq!(here, [f32::from(height); 4]);
                 }
                 // Next-door ground that joins smoothly on both sides of an
                 // edge shares its corners there.
                 let east = n.cell(x + 1, y);
-                if flags & FLAT == 0 && east.1 & FLAT == 0 && height == east.0 {
+                if !flat(flags) && !flat(east.1) && height == east.0 {
                     let there = corners(&n, x + 1, y);
                     let (top, bottom) = (n.cell(x, y - 1), n.cell(x + 1, y - 1));
                     if [top, bottom]
                         .iter()
-                        .all(|c| c.1 & FLAT == 0 && c.0 == height)
+                        .all(|c| !flat(c.1) && c.0 == height)
                     {
                         assert_eq!(here[1], there[0], "({x}, {y})");
                     }
@@ -883,7 +911,7 @@ mod tests {
         for y in 0..SIDE {
             let (here, there) = (a.cell(SIDE - 1, y), a.cell(SIDE, y));
             assert_eq!(there, b.cell(0, y));
-            if smooth(here, there) && here.1 & FLAT == 0 && there.1 & FLAT == 0 {
+            if smooth(here, there) && !flat(here.1) && !flat(there.1) {
                 met += 1;
                 for (e, w) in [(5, 0), (2, 1)] {
                     let gap = normal(&near, SIDE - 1, y, e).distance(normal(&far, 0, y, w));
@@ -894,7 +922,7 @@ mod tests {
                 let corners = [0, 1, 2, 5].map(|corner| normal(&near, x, y, corner));
                 assert!(corners.iter().all(|n| (n.length() - 1.0).abs() < 1e-3));
                 let is_one = corners.iter().all(|n| *n == corners[0]);
-                assert!(is_one || a.cell(x, y).1 & FLAT == 0, "({x}, {y})");
+                assert!(is_one || !flat(a.cell(x, y).1), "({x}, {y})");
                 curved += i32::from(!is_one);
             }
         }

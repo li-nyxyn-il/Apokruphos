@@ -25,6 +25,7 @@ cargo run                         # walk the road at the command line (type `hel
 cargo run -- check-data           # check the data in data/: errors and warnings
 cargo run -- check-data --strict  # the same, but warnings fail too
 cargo run -- placeholder-maps     # write the old slice placeholder maps (not over the sculpt)
+cargo run --release -- survey-water  # find the streams and ponds of the height map
 cargo run -- road-shapes          # trace the slice roads' shapes from the map
 cargo run -- gen-npcs --place yhlgrym --count 6   # generate NPCs who live at a place
 ```
@@ -400,6 +401,7 @@ Hostility runs from 0, the most hostile, to 100, the least. `default_hostility` 
   - Drag a node, or the river itself, to pull it another way; right-click a node to take it out; click a node to set how wide the river is there.
   - The panel says how long it is and how far it falls, and warns where it had to cut a deep gorge through rising ground.
 - **Lakes** makes one of two ways. **Fill a hollow** fills the low ground clicked to a depth, and says so if the water would run away. **Draw a shore** takes its corners by hand. A picked lake's corners can be dragged, and the height its water stands at changed.
+- Streams, side rivers and ponds are not drawn by hand: `survey-water` works them out from the height map and keeps them in `data/world/maps/streams.bin` (see `data/world/maps/README.md`). Streams, and the fords of rivers up to about 130 m wide, are shallow: people and animals wade them. Wider or deeper water needs a bridge.
 - Rivers and lakes are saved in `data/world/water.ron`, never in the height map: moving or deleting one gives back the ground it lay on. Roads cross them on bridges, nobody can walk into them, and the 3D view's travel map draws them (like roads, once the game is built again).
 - **Towns** builds a town where it stands. Click a town, or pick it from the list. A town is a region of the world with an outline round it, and what is in the region is saved with the town by where it is. A step is one undo, and Save towns writes them.
   - **Pick and move:** click a building, a gate or a site, and drag it. A picked building can be renamed, made taller, turned (R), copied and taken down (Delete). Drag the region's edge to make it bigger or smaller; an edge will not cross a site.
