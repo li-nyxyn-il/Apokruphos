@@ -53,6 +53,9 @@ pub struct TerrainTextures {
     pub biomes: BTreeMap<String, usize>,
     /// Biome key -> slope layer index into `slugs` (for steeper terrain faces).
     pub biome_slopes: BTreeMap<String, usize>,
+    /// Biome key -> the palette colour (`#RRGGBB`) its ground is seen in from
+    /// afar, for a biome whose colour on the biome map is not its ground's.
+    pub biome_grounds: BTreeMap<String, String>,
     /// Overlay key -> layer index into `slugs`.
     pub overlays: BTreeMap<String, usize>,
     /// Fixed surface kind -> layer index into `slugs`.
@@ -78,6 +81,11 @@ impl TerrainTextures {
                 problems.push(format!("biome_slopes: no biome is called {key:?}"));
             }
         }
+        for key in self.biome_grounds.keys() {
+            if !table.biomes.iter().any(|b| b.key == *key) {
+                problems.push(format!("biome_grounds: no biome is called {key:?}"));
+            }
+        }
         for key in self.overlays.keys() {
             if !table.overlays.iter().any(|o| o.key == *key) {
                 problems.push(format!("overlays: no overlay is called {key:?}"));
@@ -93,7 +101,10 @@ impl TerrainTextures {
         for slug in &self.slugs {
             let folder = textures_dir.join(slug);
             if !folder.is_dir() {
-                problems.push(format!("textures.{slug}: missing folder {}", folder.display()));
+                problems.push(format!(
+                    "textures.{slug}: missing folder {}",
+                    folder.display()
+                ));
                 continue;
             }
             for suffix in ["albedo_128.png", "normal_gl_128.png", "roughness_128.png"] {
@@ -137,8 +148,14 @@ pub enum TerrainTexturesError {
     InvalidMacroStrength,
     InvalidTileSize(String),
     EmptySlug,
+    /// A biome's ground colour that is not `#RRGGBB`.
+    InvalidColour(String),
     UnknownSurface(String),
-    UnknownSlug { section: &'static str, key: String, slug: String },
+    UnknownSlug {
+        section: &'static str,
+        key: String,
+        slug: String,
+    },
 }
 
 impl fmt::Display for TerrainTexturesError {
@@ -156,9 +173,15 @@ impl fmt::Display for TerrainTexturesError {
                 write!(f, "defaults.macro_strength must be from 0 to 1")
             }
             TerrainTexturesError::InvalidTileSize(slug) => {
-                write!(f, "textures.{slug}.tile_size_m must be finite and greater than 0")
+                write!(
+                    f,
+                    "textures.{slug}.tile_size_m must be finite and greater than 0"
+                )
             }
             TerrainTexturesError::EmptySlug => write!(f, "texture slug must not be empty"),
+            TerrainTexturesError::InvalidColour(key) => {
+                write!(f, "biome_grounds.{key} must be a colour such as #4F681E")
+            }
             TerrainTexturesError::UnknownSurface(name) => {
                 write!(f, "surfaces: no surface is called {name:?}")
             }
@@ -181,6 +204,8 @@ struct RawFile {
     biomes: BTreeMap<String, String>,
     #[serde(default)]
     biome_slopes: BTreeMap<String, String>,
+    #[serde(default)]
+    biome_grounds: BTreeMap<String, String>,
     #[serde(default)]
     overlays: BTreeMap<String, String>,
     #[serde(default)]
@@ -222,13 +247,14 @@ pub fn parse_terrain_textures(text: &str) -> Result<TerrainTextures, TerrainText
     }
 
     let resolve = |section: &'static str, key: &str, slug: &str| {
-        slug_index.get(slug).copied().ok_or_else(|| {
-            TerrainTexturesError::UnknownSlug {
+        slug_index
+            .get(slug)
+            .copied()
+            .ok_or_else(|| TerrainTexturesError::UnknownSlug {
                 section,
                 key: key.to_string(),
                 slug: slug.to_string(),
-            }
-        })
+            })
     };
 
     let mut biomes = BTreeMap::new();
@@ -241,6 +267,13 @@ pub fn parse_terrain_textures(text: &str) -> Result<TerrainTextures, TerrainText
     for (key, slug) in raw.biome_slopes {
         let layer = resolve("biome_slopes", &key, &slug)?;
         biome_slopes.insert(key, layer);
+    }
+
+    for (key, colour) in &raw.biome_grounds {
+        let digits = colour.strip_prefix('#').unwrap_or_default();
+        if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(TerrainTexturesError::InvalidColour(key.clone()));
+        }
     }
 
     let mut overlays = BTreeMap::new();
@@ -265,6 +298,7 @@ pub fn parse_terrain_textures(text: &str) -> Result<TerrainTextures, TerrainText
         tile_sizes_m,
         biomes,
         biome_slopes,
+        biome_grounds: raw.biome_grounds,
         overlays,
         surfaces,
     })
@@ -287,8 +321,8 @@ mod tests {
     fn the_real_terrain_textures_file_parses_and_matches_biome_table_and_assets() {
         let text = std::fs::read_to_string(repo_data().join(TERRAIN_TEXTURES_FILE)).unwrap();
         let textures = parse_terrain_textures(&text).unwrap();
-        assert_eq!(textures.slugs.len(), 32);
-        assert_eq!(textures.biomes.len(), 12);
+        assert_eq!(textures.slugs.len(), 37);
+        assert_eq!(textures.biomes.len(), 13);
         assert_eq!(textures.overlays.len(), 2);
 
         let table_text =
@@ -307,13 +341,23 @@ mod tests {
 
         // Verify the 5 gap textures and Iyve's swaps are mapped as specified.
         let slug_of = |layer: usize| textures.slugs[layer].as_str();
-        assert_eq!(slug_of(textures.biomes["ptormyk_valley"]), "grass_meadow_004");
-        assert_eq!(slug_of(textures.biomes["aphlora_lowlands"]), "grass_meadow_004");
+        assert_eq!(
+            slug_of(textures.biomes["ptormyk_valley"]),
+            "grass_meadow_004"
+        );
+        assert_eq!(
+            slug_of(textures.biomes["aphlora_lowlands"]),
+            "grass_meadow_004"
+        );
         assert_eq!(slug_of(textures.biomes["yhlmahn"]), "gray_rocks");
         assert_eq!(slug_of(textures.biomes["vin_vonelhyl"]), "snow_02");
-        assert_eq!(slug_of(textures.biome_slopes["vin_vonelhyl"]), "snow_rock_012");
-        assert_eq!(slug_of(textures.biomes["yhlvyn_gorge"]), "ganges_river_pebbles");
-        assert_eq!(slug_of(textures.biomes["upper_shentz"]), "rocky_trail_02");
+        assert_eq!(
+            slug_of(textures.biome_slopes["vin_vonelhyl"]),
+            "snow_rock_012"
+        );
+        assert_eq!(slug_of(textures.biomes["yhlgrym_valley"]), "valley_meadow");
+        assert_eq!(slug_of(textures.biomes["yhlvyn_gorge"]), "mossy_pebbles");
+        assert_eq!(slug_of(textures.biomes["upper_shentz"]), "sage_flats");
         assert_eq!(slug_of(textures.biomes["kamlor"]), "dark_rock_02");
         assert!(textures.layer_of("bronze_hammered_008").is_some());
         assert!(textures.layer_of("rock_embedded_floor").is_some());
@@ -338,7 +382,14 @@ mod tests {
         ));
         // Non-positive tile size
         assert!(matches!(
-            parse_terrain_textures(&valid.replace("tile_size_m: 3.0 )", "tile_size_m: 0.0 )").replace("textures: { \"withered_grass\": (tile_size_m: 3.0) }", "textures: { \"withered_grass\": (tile_size_m: 0.0) }")),
+            parse_terrain_textures(
+                &valid
+                    .replace("tile_size_m: 3.0 )", "tile_size_m: 0.0 )")
+                    .replace(
+                        "textures: { \"withered_grass\": (tile_size_m: 3.0) }",
+                        "textures: { \"withered_grass\": (tile_size_m: 0.0) }"
+                    )
+            ),
             Err(TerrainTexturesError::InvalidTileSize(_))
         ));
         // Out-of-range macro strength
@@ -348,8 +399,14 @@ mod tests {
         ));
         // Unknown slug
         assert!(matches!(
-            parse_terrain_textures(&valid.replace("\"shentzlia\": \"withered_grass\"", "\"shentzlia\": \"no_such_slug\"")),
-            Err(TerrainTexturesError::UnknownSlug { section: "biomes", .. })
+            parse_terrain_textures(&valid.replace(
+                "\"shentzlia\": \"withered_grass\"",
+                "\"shentzlia\": \"no_such_slug\""
+            )),
+            Err(TerrainTexturesError::UnknownSlug {
+                section: "biomes",
+                ..
+            })
         ));
         // Unknown surface
         assert!(matches!(

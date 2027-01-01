@@ -244,6 +244,9 @@ impl LoadInto<'_> {
         if fresh.is_some_and(|fresh| save.world.take_towns_of(&fresh.0)) {
             save.ground = None;
         }
+        if let Some(fresh) = fresh {
+            save.world.take_leaguestones_of(&fresh.0);
+        }
         // Only the title has to be left: otherwise the mode follows the world.
         if *self.mode.get() == Mode::Title {
             self.next.set(wanted_mode(&save.world));

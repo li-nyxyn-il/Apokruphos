@@ -916,6 +916,12 @@ pub enum Event {
         what: String,
         count: u32,
     },
+    /// The party stood at a leaguestone and read it, or tried to
+    /// ([`crate::leaguestones`]).
+    LeaguestoneRead {
+        stone: String,
+        readings: Vec<crate::leaguestones::Reading>,
+    },
     /// The party filled this many flasks, from the rain or at a source of
     /// water.
     FlasksFilled {

@@ -120,6 +120,7 @@ impl World {
                     | Command::Gather { .. }
                     | Command::FillFlasks
                     | Command::CatchRain
+                    | Command::ReadLeaguestone { .. }
                     | Command::Harvest { .. }
                     | Command::Tame { .. }
                     | Command::Ride { .. }
@@ -272,6 +273,7 @@ impl World {
             Command::Gather { cell, prop, supply } => self.gather(cell, &prop, supply),
             Command::FillFlasks => self.fill_flasks(),
             Command::CatchRain => self.catch_rain(),
+            Command::ReadLeaguestone { key } => self.read_leaguestone(&key),
             Command::Harvest { carcass } => self.harvest(carcass),
             Command::Tame { mob, who } => self.tame(&mob, who),
             Command::Ride { name } => self.ride_animal(&name),

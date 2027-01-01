@@ -117,15 +117,15 @@ fn stands_follow_the_scatter_rules() {
         assert_eq!(stands.at(biome(bare), None, 300), Stand::default());
     }
     assert_eq!(stands.at(None, None, 300), Stand::default());
-    // The high band of Shentzlia has more trees than its valley floor.
+    // The foot of Shentzlia's mountains has more trees than its valley floor.
     let shentzlia = |metres| stands.at(biome("shentzlia"), None, metres).top;
-    assert!(shentzlia(1400) > 2.0 * shentzlia(1000));
+    assert!(shentzlia(1400) > 2.0 * shentzlia(900));
 
     let gorge = stands.at(biome("yhlvyn_gorge"), None, 300).leaf.unwrap();
-    assert_ne!(gorge.usual, gorge.spring, "the merrywood blossoms");
+    assert_ne!(gorge.usual, gorge.blossom, "the merrywood blossoms");
     let pines = stands.at(biome("vin_vonelhyl"), None, 300);
     let pine = pines.leaf.unwrap();
-    assert_eq!(pine.usual, pine.spring);
+    assert_eq!(pine.usual, pine.blossom);
     // Tall and narrow: more to see from the side than from above.
     assert!(pines.side > pines.top);
 }

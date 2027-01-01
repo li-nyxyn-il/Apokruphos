@@ -6,6 +6,14 @@
 // 128-texel tile stays above one 640x360 pixel at mid distance; withered
 // grass and large cliff faces are 8 m. Roads, trails, masonry, walls, wood,
 // plaster, thatch and trim stay at 1.5-3.5 m so they stay crisp.
+//
+// valley_meadow, steppe_grass, sage_flats, piedmont_meadow and mossy_pebbles
+// are made by varif-art/tools/ground_textures.py (Casimir, 31 Dec 2026: the
+// valley's ground was not green, and the ground textures need to fit better).
+//
+// biome_grounds: the palette colour a biome's ground turns to in the distance.
+// Left out, it is the biome's colour on the biome map, which for the gorge is
+// the blue of a lake and made its ground blue-grey 45 m away.
 (
     format: 1,
     defaults: (
@@ -31,26 +39,31 @@
         "lichen_rock": (tile_size_m: 8.0),
         "medieval_wood": (tile_size_m: 2.5),
         "monastery_stone_floor": (tile_size_m: 3.0),
+        "mossy_pebbles": (tile_size_m: 6.0),
         "mud_cracked_dry_riverbed_002": (tile_size_m: 6.0),
         "park_dirt": (tile_size_m: 6.0),
+        "piedmont_meadow": (tile_size_m: 8.0),
         "reed_roof_03": (tile_size_m: 2.5),
         "rock_embedded_floor": (tile_size_m: 3.0),
         "rocky_terrain_02": (tile_size_m: 6.0),
         "rocky_trail_02": (tile_size_m: 3.0),
         "rust_coarse_01": (tile_size_m: 2.0),
         "rustic_stone_wall": (tile_size_m: 3.5),
+        "sage_flats": (tile_size_m: 8.0),
         "sand_01": (tile_size_m: 6.0),
         "sandstone_blocks_05": (tile_size_m: 3.5),
         "snow_02": (tile_size_m: 6.0),
         "snow_rock_012": (tile_size_m: 8.0),
+        "steppe_grass": (tile_size_m: 8.0),
         "stone_brick_wall_001": (tile_size_m: 3.5),
+        "valley_meadow": (tile_size_m: 8.0),
         "withered_grass": (tile_size_m: 8.0),
     },
     biomes: {
-        "shentzlia": "withered_grass",
-        "upper_shentz": "rocky_trail_02",
-        "yhlvyn_gorge": "ganges_river_pebbles",
-        "maphlia_piedmont": "park_dirt",
+        "shentzlia": "steppe_grass",
+        "upper_shentz": "sage_flats",
+        "yhlvyn_gorge": "mossy_pebbles",
+        "maphlia_piedmont": "piedmont_meadow",
         "greenwood": "leaves_forest_ground",
         "ptormyk_valley": "grass_meadow_004",
         "shentz_ptormia_belt": "rocky_terrain_02",
@@ -59,10 +72,16 @@
         "aphlora_lowlands": "grass_meadow_004",
         "yhlmahn": "gray_rocks",
         "kamlor": "dark_rock_02",
+        "yhlgrym_valley": "valley_meadow",
+    },
+    biome_grounds: {
+        "yhlvyn_gorge": "#56593B",
+        "maphlia_piedmont": "#665741",
     },
     biome_slopes: {
         "vin_vonelhyl": "snow_rock_012",
         "yhlvyn_gorge": "lichen_rock",
+        "yhlgrym_valley": "rocky_terrain_02",
     },
     overlays: {
         "farmland": "farm_furrows",

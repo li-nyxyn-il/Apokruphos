@@ -57,6 +57,7 @@ impl Trial {
             far_levels: 1,
             near_radius: 1,
             far_trees: 0,
+            grass: 0,
             shadows: Shadows::Near,
         })
     }

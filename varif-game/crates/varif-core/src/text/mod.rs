@@ -102,6 +102,7 @@ pub fn event_line(world: &World, event: &Event) -> String {
         | Event::CarcassSpoiled { .. }
         | Event::Gathered { .. }
         | Event::FlasksFilled { .. }
+        | Event::LeaguestoneRead { .. }
         | Event::Harvested { .. }
         | Event::AteFromHand { .. }
         | Event::Tamed { .. }

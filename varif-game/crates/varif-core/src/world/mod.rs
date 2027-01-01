@@ -476,6 +476,11 @@ pub struct World {
     /// species by their own road weight.
     #[serde(skip)]
     pub road_biomes: crate::encounter::RoadBiomes,
+    /// The cells the leaguestones stand on, for a party off the road. The
+    /// front end sets them from the ground with [`World::set_stones`]; they
+    /// are not saved. Empty: only a road's stones, by its leagues, count.
+    #[serde(skip)]
+    pub stone_cells: Vec<crate::space::WorldCell>,
     /// The biome map, for the encounter tables off the road. The front end
     /// sets it with [`World::set_field_biomes`]; it is not saved. `None`:
     /// off the road every encounter is by road weight, at

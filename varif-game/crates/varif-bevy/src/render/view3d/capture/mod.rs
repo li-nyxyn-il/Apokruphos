@@ -70,6 +70,7 @@ use super::far::FarTerrain;
 use super::ground::{Ground, TerrainStream, ViewFocus};
 use super::id_pass::PixelVistaSurfacePass;
 use super::lighting::{KeyLight, LightingDebug};
+use super::meadow::Meadow;
 use super::rig::CameraRig;
 use super::targets::PixelVistaTargets;
 use super::woods::WoodsStream;
@@ -126,6 +127,7 @@ impl CapturePlugin {
                 GraphicsChoice::FarLevels(graphics.far_levels),
                 GraphicsChoice::NearRadius(graphics.near_radius),
                 GraphicsChoice::FarTrees(graphics.far_trees),
+                GraphicsChoice::Grass(graphics.grass),
                 GraphicsChoice::Shadows(graphics.shadows),
             ] {
                 settings.choose(choice);
@@ -514,6 +516,7 @@ struct PlayedOn<'w, 's> {
     stream: Option<Res<'w, TerrainStream>>,
     far: Option<Res<'w, FarTerrain>>,
     woods: Option<Res<'w, WoodsStream>>,
+    meadow: Res<'w, Meadow>,
     bubble: Res<'w, ActiveBubble>,
     settings: Res<'w, Settings>,
     shaders: Res<'w, ShadersToBuild>,
@@ -530,6 +533,7 @@ impl PlayedOn<'_, '_> {
             })
             && self.far.as_ref().is_some_and(|far| far.is_settled())
             && self.woods.as_ref().is_some_and(|woods| woods.is_settled())
+            && self.meadow.is_settled()
     }
 }
 
@@ -812,12 +816,13 @@ fn finish(
         .map_or(UVec2::ZERO, |window| window.physical_size());
     let graphics = settings.graphics();
     let mut about = format!(
-        "- Graphics card: {card}\n- Window: {} x {}\n- Drawn: {} far levels, {} near chunks each way, {} tiles of far trees, {:?} shadows",
+        "- Graphics card: {card}\n- Window: {} x {}\n- Drawn: {} far levels, {} near chunks each way, {} tiles of far trees, grass to {} m, {:?} shadows",
         window.x,
         window.y,
         graphics.far_levels,
         graphics.near_radius,
         graphics.far_trees,
+        graphics.grass,
         graphics.shadows
     );
     if cfg!(debug_assertions) {

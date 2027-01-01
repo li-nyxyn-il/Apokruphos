@@ -630,7 +630,7 @@ pub(crate) fn sync_surface_uniform(
 /// The angle a canvas pixel covers in the third-person view, 60 degrees over
 /// 640 pixels, in radians. In first person it is a little more, which only
 /// makes the painted woods a little finer.
-const PIXEL_RADIANS: f32 = 1.0 / 554.0;
+pub const PIXEL_RADIANS: f32 = 1.0 / 554.0;
 
 // --- CPU reference functions (bit-identical to surface.wesl) ----------------
 

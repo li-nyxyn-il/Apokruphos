@@ -37,7 +37,8 @@
 //!
 //! The creatures around the party stand in it ([`mob_model`]), and the great
 //! herds and the birds about it ([`fauna`]),
-//! and the dead and their graves lie where they were left ([`dead`]).
+//! and the dead and their graves lie where they were left ([`dead`]). The
+//! leaguestones stand by the roads and on the peaks ([`leaguestones`]).
 //! A camp's tents, wagons, animals and fires stand where it was pitched, or
 //! its outline where it could be ([`camp`]).
 //! The people of a town walk about it as capsules the player can talk to
@@ -72,9 +73,11 @@ pub mod fight_tags;
 pub mod forage;
 pub mod ground;
 pub mod id_pass;
+pub mod leaguestones;
 pub mod lighting;
 pub mod local_lights;
 pub mod look;
+pub mod meadow;
 pub(crate) mod mind;
 pub mod mob_model;
 pub mod models;
@@ -252,7 +255,7 @@ impl Plugin for View3dPlugin {
                             mob_model::draw_mobs,
                             (fauna::herds::draw_herds, fauna::birds::draw_birds).chain(),
                             townsfolk::draw_townsfolk,
-                            dead::draw_the_dead,
+                            (dead::draw_the_dead, leaguestones::draw_leaguestones),
                             forage::draw_carcasses,
                             camp::draw_the_camp,
                         )
@@ -282,7 +285,12 @@ impl Plugin for View3dPlugin {
                             local_lights::light_local_lights,
                         )
                             .chain(),
-                        surface::sync_surface_uniform,
+                        (
+                            surface::sync_surface_uniform,
+                            meadow::blow_the_grass,
+                            meadow::stream_the_grass,
+                        )
+                            .chain(),
                         effects::place_effects_scene,
                         (
                             volumes::move_the_air,
@@ -338,6 +346,7 @@ impl Plugin for View3dPlugin {
                 .before(surface::sync_surface_uniform),
         );
 
+        meadow::build_meadow(app);
         look::build_look(app);
         stargaze::build_stargaze(app);
         star_chart::build_star_chart(app);
@@ -350,6 +359,8 @@ impl Plugin for View3dPlugin {
         town_labels::build_town_labels(app);
         forage::build_foraging(app);
         mounts::build_mounts(app);
+        leaguestones::build_leaguestones(app);
+
         id_pass::build_id_pass(app);
         post::build_post_pass(app);
         effects::build_effects_passes(app);

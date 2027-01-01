@@ -67,7 +67,7 @@ pub const fn quarters_by(mode: TravelMode, terrain: Terrain, quarters: u32) -> u
 pub fn biome_terrain(key: &str) -> Terrain {
     match key {
         "shentzlia" | "maphlia_piedmont" | "ptormyk_valley" | "koloudian_desert"
-        | "aphlora_lowlands" => Terrain::Open,
+        | "aphlora_lowlands" | "yhlgrym_valley" => Terrain::Open,
         _ => Terrain::Rough,
     }
 }

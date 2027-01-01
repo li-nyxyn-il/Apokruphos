@@ -167,6 +167,11 @@ impl TerrainStream {
     pub fn is_drawn(&self, coord: ChunkCoord) -> bool {
         self.entities.contains_key(&coord)
     }
+
+    /// The entity that draws chunk `coord`, if it is drawn.
+    pub fn entity(&self, coord: ChunkCoord) -> Option<Entity> {
+        self.entities.get(&coord).copied()
+    }
 }
 
 /// The surface material every terrain chunk and far level is drawn with:
@@ -598,12 +603,18 @@ pub(crate) fn stream_terrain(
                             &palette,
                             &mut mesh,
                         );
-                        let props = gen
-                            .scatter
-                            .as_ref()
-                            .map_or_else(PropMeshes::default, |table| {
-                                mesh_props(table, coord, &neighbourhood, &palette)
-                            });
+                        let props =
+                            gen.scatter
+                                .as_ref()
+                                .map_or_else(PropMeshes::default, |table| {
+                                    mesh_props(
+                                        table,
+                                        &gen.maps.table,
+                                        coord,
+                                        &neighbourhood,
+                                        &palette,
+                                    )
+                                });
                         let small = props.small_parts();
                         (mesh, props, small)
                     }),

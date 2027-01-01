@@ -12,19 +12,33 @@
 // The plants are the canon ones of Flora (Design) 6.1 with Casimir's rulings
 // of 21 Dec 2026: the koniphyr is needle-leaved, laezyryn and pine grow in the
 // Ptormyk valley, and pine in the Vin. A biome with no canon plants (the
-// mountain belt, the desert, Aphlora, Yhlmahn, Kamlor) gets
-// none. Trees block and flowers do not. Crops, orchards and marshes belong
-// to the farmland and marsh overlays, at the end. "koniphyr_flower" is the
-// crimson field flower the manuscript spells konyphyr: one word with the tree
+// desert, Aphlora, Yhlmahn, Kamlor) gets none. Trees block and flowers do not.
+// Crops, orchards and marshes belong to the farmland and marsh overlays, at the
+// end. "koniphyr_flower" is the crimson field flower the manuscript spells konyphyr: one word with the tree
 // (Casimir, 16 Dec 2026), two plants on the Flora page.
 //
-// from_metres and below_metres hold a rule to a band of height: Shentzlia is
-// one biome in three bands (Casimir, 6 Dec 2026), the valley floor, the
-// conifers from 1,250 m and the hyls from 1,600 m, where the grass ends.
+// patches holds a rule to groves, drifts and stretches of country, in place of
+// an even spread (Casimir, 31 Dec 2026). Each is a field of smooth noise over
+// the whole world: `field` picks the noise, `cells` is about how wide a patch
+// is (2 m a cell), and `from` and `to` are the share of the ground it holds, in
+// per cent: from: 80 is the top fifth. Rules with the same field and cells share
+// its patches, so two trees that both ask for the top share make one grove and
+// one that asks for the share just below rings it. per_thousand is the density
+// inside the patches. With two patches both must hold. The fields used here:
+//   1, 50 cells   groves of broad-leaved trees, and the bushes at their edge
+//   2, 110 cells  woods of conifers
+//   3, 36 cells   drifts of flowers and low plants
+//   4, 600 cells  stretches of country, over a kilometre wide
 //
-// The mountains are full of trees (Casimir, 30 Dec 2026): the conifers go on
-// over the hyls and up the slopes of Upper Shentz, thin out from 3,200 m and
-// stop at 4,000 m. PLACEHOLDER: where they thin out and stop.
+// from_metres and below_metres hold a rule to a band of height. The floor of
+// Shentzlia lies at about 950 m, so its forest begins at 965 m, where the
+// ground starts to climb to the mountains (Casimir, 31 Dec 2026: denser forest
+// along their base). The grass ends at 1,600 m (Casimir, 6 Dec 2026).
+//
+// The mountains are full of trees (Casimir, 30 Dec 2026): the conifers go up
+// the slopes of the mountain belt and Upper Shentz, thickest at the foot, thin
+// out from 3,200 m and stop at 4,000 m. PLACEHOLDER: where they thin out and
+// stop.
 //
 // New rules go at the end of a biome's list: a rule's place in the list is
 // part of its draw, so an earlier one would move every prop after it.
@@ -32,7 +46,7 @@
 // "spring" is where flasks are filled (Casimir, 27 Dec 2026: water needs a
 // source nearby; data/gather.ron). It gives every_cells in place of
 // per_thousand: one spring in each square of that many cells a side, 2 m a
-// cell. The mountain belt and Aphlora have springs and nothing else; the
+// cell. Aphlora has springs and nothing else; the
 // desert, Yhlmahn and Kamlor have none, so there it takes rain. PLACEHOLDER,
 // until the maps have rivers.
 //
@@ -92,20 +106,21 @@
             biome: "shentzlia",
             scatter: [
                 (prop: "boulder", per_thousand: 2),
-                (prop: "dense_bush", per_thousand: 3),
-                (prop: "stump", per_thousand: 1, below_metres: 1600),
-                (prop: "small_bush", per_thousand: 10),
+                (prop: "dense_bush", per_thousand: 12, patches: [(field: 1, cells: 50, from: 60, to: 80)]),
+                (prop: "stump", per_thousand: 4, below_metres: 1600, patches: [(field: 1, cells: 50, from: 70)]),
+                (prop: "small_bush", per_thousand: 30, patches: [(field: 1, cells: 50, from: 55)]),
                 (prop: "small_stones", per_thousand: 10),
-                (prop: "dry_grass", per_thousand: 30, below_metres: 1600),
-                (prop: "tufts", per_thousand: 60, below_metres: 1600),
-                (prop: "saltbush", per_thousand: 25, below_metres: 1250),
-                (prop: "bahklia", per_thousand: 4, below_metres: 1250),
-                (prop: "koniphyr", per_thousand: 2, below_metres: 1250),
-                (prop: "koniphyr", per_thousand: 20, from_metres: 1250, below_metres: 1600),
-                (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1250, below_metres: 1600),
+                (prop: "dry_grass", per_thousand: 60, below_metres: 1600, patches: [(field: 4, cells: 600, from: 0, to: 60)]),
+                (prop: "tufts", per_thousand: 90, below_metres: 1600, patches: [(field: 4, cells: 600, from: 30)]),
+                (prop: "saltbush", per_thousand: 60, below_metres: 1250, patches: [(field: 4, cells: 600, from: 0, to: 55), (field: 3, cells: 36, from: 45)]),
+                // Groves on the valley floor, more of them in some stretches of country.
+                (prop: "bahklia", per_thousand: 30, below_metres: 1250, patches: [(field: 4, cells: 600, from: 35), (field: 1, cells: 50, from: 74)]),
+                (prop: "bahklia", per_thousand: 30, below_metres: 1250, patches: [(field: 4, cells: 600, from: 0, to: 35), (field: 1, cells: 50, from: 92)]),
+                (prop: "koniphyr", per_thousand: 28, below_metres: 965, patches: [(field: 2, cells: 110, from: 90)]),
+                // Forest along the foot of the mountains, thick, with clearings.
+                (prop: "koniphyr", per_thousand: 40, from_metres: 965, patches: [(field: 2, cells: 110, from: 30)]),
+                (prop: "willow_branch_pine", per_thousand: 20, from_metres: 965, patches: [(field: 2, cells: 110, from: 22)]),
                 (prop: "spring", every_cells: 96),
-                (prop: "koniphyr", per_thousand: 20, from_metres: 1600),
-                (prop: "willow_branch_pine", per_thousand: 8, from_metres: 1600),
             ],
         ),
         (
@@ -113,15 +128,16 @@
             scatter: [
                 (prop: "boulder", per_thousand: 5),
                 (prop: "cairn", per_thousand: 1),
-                (prop: "small_bush", per_thousand: 15),
+                (prop: "small_bush", per_thousand: 30, patches: [(field: 1, cells: 50, from: 50)]),
                 (prop: "small_stones", per_thousand: 30),
-                (prop: "tufts", per_thousand: 40),
-                (prop: "sage", per_thousand: 60),
-                (prop: "redweed", per_thousand: 12),
+                (prop: "tufts", per_thousand: 70, patches: [(field: 4, cells: 600, from: 40)]),
+                (prop: "sage", per_thousand: 110, patches: [(field: 3, cells: 36, from: 45)]),
+                (prop: "redweed", per_thousand: 50, patches: [(field: 3, cells: 36, from: 0, to: 25)]),
                 (prop: "spring", every_cells: 128),
-                (prop: "koniphyr", per_thousand: 20, below_metres: 3200),
-                (prop: "willow_branch_pine", per_thousand: 8, below_metres: 3200),
-                (prop: "willow_branch_pine", per_thousand: 7, from_metres: 3200, below_metres: 4000),
+                (prop: "koniphyr", per_thousand: 24, below_metres: 965, patches: [(field: 2, cells: 110, from: 88)]),
+                (prop: "koniphyr", per_thousand: 36, from_metres: 965, below_metres: 3200, patches: [(field: 2, cells: 110, from: 35)]),
+                (prop: "willow_branch_pine", per_thousand: 16, from_metres: 965, below_metres: 3200, patches: [(field: 2, cells: 110, from: 28)]),
+                (prop: "willow_branch_pine", per_thousand: 12, from_metres: 3200, below_metres: 4000, patches: [(field: 2, cells: 110, from: 45)]),
             ],
         ),
         (
@@ -129,11 +145,11 @@
             scatter: [
                 (prop: "boulder", per_thousand: 8),
                 (prop: "small_stones", per_thousand: 50),
-                (prop: "tufts", per_thousand: 10),
-                (prop: "merrywood", per_thousand: 5),
-                (prop: "skhok", per_thousand: 5),
-                (prop: "small_bush", per_thousand: 10),
-                (prop: "koniphyr_flower", per_thousand: 80),
+                (prop: "tufts", per_thousand: 30),
+                (prop: "merrywood", per_thousand: 36, patches: [(field: 1, cells: 50, from: 82)]),
+                (prop: "skhok", per_thousand: 36, patches: [(field: 1, cells: 50, from: 72, to: 88)]),
+                (prop: "small_bush", per_thousand: 30, patches: [(field: 1, cells: 50, from: 60)]),
+                (prop: "koniphyr_flower", per_thousand: 300, patches: [(field: 3, cells: 36, from: 78)]),
                 (prop: "spring", every_cells: 96),
             ],
         ),
@@ -141,25 +157,26 @@
             biome: "maphlia_piedmont",
             scatter: [
                 (prop: "boulder", per_thousand: 2),
-                (prop: "stump", per_thousand: 2),
-                (prop: "dense_bush", per_thousand: 4),
-                (prop: "small_bush", per_thousand: 12),
+                (prop: "stump", per_thousand: 6, patches: [(field: 1, cells: 50, from: 70)]),
+                (prop: "dense_bush", per_thousand: 12, patches: [(field: 1, cells: 50, from: 62, to: 85)]),
+                (prop: "small_bush", per_thousand: 30, patches: [(field: 1, cells: 50, from: 55)]),
                 (prop: "dry_grass", per_thousand: 30),
                 (prop: "tufts", per_thousand: 50),
-                (prop: "ebynwood", per_thousand: 4),
-                (prop: "merrywood", per_thousand: 2),
-                (prop: "niaphyr", per_thousand: 25),
-                (prop: "zeiphyr", per_thousand: 20),
+                (prop: "ebynwood", per_thousand: 36, patches: [(field: 1, cells: 50, from: 80)]),
+                (prop: "merrywood", per_thousand: 30, patches: [(field: 1, cells: 50, from: 72, to: 86)]),
+                (prop: "niaphyr", per_thousand: 160, patches: [(field: 3, cells: 36, from: 82)]),
+                (prop: "zeiphyr", per_thousand: 140, patches: [(field: 3, cells: 36, from: 0, to: 16)]),
                 (prop: "spring", every_cells: 96),
             ],
         ),
         (
             biome: "greenwood",
             scatter: [
-                (prop: "merrywood", per_thousand: 8),
-                (prop: "oak", per_thousand: 10),
-                (prop: "maple", per_thousand: 8),
-                (prop: "southern_pine", per_thousand: 8),
+                // A forest with glades in it, and stands where one tree has the most of it.
+                (prop: "merrywood", per_thousand: 20, patches: [(field: 1, cells: 50, from: 0, to: 40)]),
+                (prop: "oak", per_thousand: 18, patches: [(field: 2, cells: 110, from: 14)]),
+                (prop: "maple", per_thousand: 18, patches: [(field: 1, cells: 50, from: 35, to: 80)]),
+                (prop: "southern_pine", per_thousand: 26, patches: [(field: 1, cells: 50, from: 70)]),
                 (prop: "spring", every_cells: 80),
             ],
         ),
@@ -167,16 +184,16 @@
             biome: "ptormyk_valley",
             scatter: [
                 (prop: "yellow_grass", per_thousand: 90),
-                (prop: "laezyryn", per_thousand: 5),
-                (prop: "pine", per_thousand: 3),
-                (prop: "bleja", per_thousand: 6),
+                (prop: "laezyryn", per_thousand: 32, patches: [(field: 2, cells: 110, from: 82)]),
+                (prop: "pine", per_thousand: 22, patches: [(field: 2, cells: 110, from: 76, to: 92)]),
+                (prop: "bleja", per_thousand: 30, patches: [(field: 1, cells: 50, from: 80)]),
                 (prop: "spring", every_cells: 96),
             ],
         ),
         (
             biome: "vin_vonelhyl",
             scatter: [
-                (prop: "pine", per_thousand: 12),
+                (prop: "pine", per_thousand: 30, patches: [(field: 2, cells: 110, from: 58)]),
                 (prop: "spring", every_cells: 96),
             ],
         ),
@@ -184,12 +201,41 @@
             biome: "shentz_ptormia_belt",
             scatter: [
                 (prop: "spring", every_cells: 128),
+                // Forest at the mountains' feet, thinner above, to the treeline.
+                (prop: "koniphyr", per_thousand: 40, below_metres: 1900, patches: [(field: 2, cells: 110, from: 25)]),
+                (prop: "willow_branch_pine", per_thousand: 20, below_metres: 1900, patches: [(field: 2, cells: 110, from: 18)]),
+                (prop: "koniphyr", per_thousand: 30, from_metres: 1900, below_metres: 3200, patches: [(field: 2, cells: 110, from: 52)]),
+                (prop: "willow_branch_pine", per_thousand: 14, from_metres: 1900, below_metres: 3200, patches: [(field: 2, cells: 110, from: 45)]),
+                (prop: "willow_branch_pine", per_thousand: 12, from_metres: 3200, below_metres: 4000, patches: [(field: 2, cells: 110, from: 60)]),
+                (prop: "boulder", per_thousand: 5),
+                (prop: "small_bush", per_thousand: 30, below_metres: 3200, patches: [(field: 1, cells: 50, from: 60)]),
             ],
         ),
         (
             biome: "aphlora_lowlands",
             scatter: [
                 (prop: "spring", every_cells: 96),
+            ],
+        ),
+        (
+            // The scene of the manuscript: fields of koniphyr flowers, groves
+            // of merrywood and skhok, koniphyrs under the slopes, and grass.
+            biome: "yhlgrym_valley",
+            scatter: [
+                (prop: "spring", every_cells: 72),
+                (prop: "merrywood", per_thousand: 46, patches: [(field: 1, cells: 50, from: 80)]),
+                (prop: "skhok", per_thousand: 46, patches: [(field: 1, cells: 50, from: 70, to: 86)]),
+                (prop: "koniphyr", per_thousand: 34, below_metres: 960, patches: [(field: 2, cells: 110, from: 86)]),
+                (prop: "koniphyr", per_thousand: 42, from_metres: 960, below_metres: 3200, patches: [(field: 2, cells: 110, from: 30)]),
+                (prop: "willow_branch_pine", per_thousand: 18, from_metres: 960, below_metres: 4000, patches: [(field: 2, cells: 110, from: 24)]),
+                (prop: "dense_bush", per_thousand: 14, patches: [(field: 1, cells: 50, from: 62, to: 74)]),
+                (prop: "small_bush", per_thousand: 40, patches: [(field: 1, cells: 50, from: 58)]),
+                (prop: "koniphyr_flower", per_thousand: 620, patches: [(field: 3, cells: 36, from: 80)]),
+                (prop: "koniphyr_flower", per_thousand: 90, patches: [(field: 3, cells: 36, from: 66, to: 80)]),
+                (prop: "boulder", per_thousand: 1),
+                (prop: "boulder", per_thousand: 8, from_metres: 960),
+                (prop: "small_stones", per_thousand: 6),
+                (prop: "tufts", per_thousand: 60),
             ],
         ),
     ],

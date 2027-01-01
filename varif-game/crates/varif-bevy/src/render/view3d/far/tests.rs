@@ -223,7 +223,7 @@ fn far_shadows_are_baked_into_the_level_mesh() {
     let frame = frames(gen.roads.lines[0].start())[0];
     let cache = Mutex::new(HeightCache::default());
     let shadowed = |sun: Vec3| {
-        let mesh = mesh_level(&frame, &gen, (&stands, false), &colours, &cache, sun);
+        let mesh = mesh_level(&frame, &gen, (&stands, [false; 2]), &colours, &cache, sun);
         let ground: Vec<f32> = mesh
             .far
             .iter()
@@ -394,7 +394,7 @@ fn a_level_mesh_leaves_its_hole_open_and_hangs_a_skirt() {
     let mesh = mesh_level(
         &frame,
         &gen,
-        (&stands, false),
+        (&stands, [false; 2]),
         &colours,
         &Mutex::new(HeightCache::default()),
         PLACEHOLDER_SUN_DIR.normalize(),
@@ -432,7 +432,14 @@ fn the_ground_under_a_fast_view_is_whole() {
     let stands = Stands::new(&gen, &palette);
     let colours = TerrainColours::new(&palette, &gen.maps.table);
     let cache = Mutex::new(HeightCache::default());
-    let mesh = mesh_level(&over[0], &gen, (&stands, false), &colours, &cache, Vec3::Y);
+    let mesh = mesh_level(
+        &over[0],
+        &gen,
+        (&stands, [false; 2]),
+        &colours,
+        &cache,
+        Vec3::Y,
+    );
     let quads = (LEVEL_QUADS * LEVEL_QUADS) as usize;
     assert_eq!(mesh.positions.len(), quads * 4, "no hole and no skirt");
 

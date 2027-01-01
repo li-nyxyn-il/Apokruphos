@@ -94,6 +94,7 @@ pub(super) fn describe_world_and_travel(
             load.saturating_sub(*limit)
         ),
         CommandError::NotInTheWild => write!(f, "that is done out in the wild, not in a town"),
+        CommandError::NothingToRead => write!(f, "there is nothing to read there"),
         CommandError::NothingToGather => write!(f, "there is nothing to gather there now"),
         CommandError::NeverTame(mob) => {
             write!(f, "the {} cannot be tamed", mob.name().to_lowercase())

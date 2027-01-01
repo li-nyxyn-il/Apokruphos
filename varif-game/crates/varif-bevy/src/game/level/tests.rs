@@ -1566,6 +1566,7 @@ fn done_when_sthepenhall_to_atzhaim_mixing_walking_and_fast_travel_matches_cli()
     // The CLI reads the map layout beside the data, as the game does.
     cli.set_map_layout(&crate::render::strategic::GameLayout::default().0);
     cli.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
+    cli.set_stones(gen.stones());
     cli.set_field_biomes(varif_core::encounter::FieldBiomes::of(&gen.maps));
     let mut cli_events: Vec<Event> = Vec::new();
     let mut cli_bubble: Option<Bubble> = None;

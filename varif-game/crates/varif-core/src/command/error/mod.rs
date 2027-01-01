@@ -112,6 +112,8 @@ pub enum CommandError {
     NotInTheWild,
     /// Nothing there gives that now.
     NothingToGather,
+    /// No leaguestone with anything carved on it has that key.
+    NothingToRead,
     /// The party carries all it can.
     NoRoomInPacks,
     /// Nobody tames this species, or this one is tame already.
@@ -515,6 +517,7 @@ impl fmt::Display for CommandError {
             | CommandError::Overloaded { .. }
             | CommandError::NotInTheWild
             | CommandError::NothingToGather
+            | CommandError::NothingToRead
             | CommandError::NoRoomInPacks
             | CommandError::NeverTame(_)
             | CommandError::ShiesFromYou { .. }

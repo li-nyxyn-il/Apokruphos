@@ -47,6 +47,7 @@ pub mod faction;
 pub mod fatigue;
 pub mod favor;
 pub mod gather;
+pub mod greenery;
 pub mod herds;
 pub mod idle;
 pub mod ids;
@@ -56,6 +57,7 @@ pub mod knowledge;
 pub mod landforms;
 pub mod law;
 pub mod layout;
+pub mod leaguestones;
 pub mod library;
 pub mod lighting;
 pub mod maps;
@@ -208,6 +210,10 @@ pub use fatigue::{
 };
 pub use favor::{beyond_book, standing_name, Beyond, Favor, CHOSEN, DOUBT, FAVOURED, FORSAKEN};
 pub use gather::{gather_book, Find, GatherBook, Gathered, Supply, GATHER_FILE, GATHER_REACH};
+pub use greenery::{
+    parse_greenery, Grass, Greenery, GreeneryError, GREENERY_FILE, GREENERY_FORMAT, MOST_BLADES,
+    TALLEST_BLADE_CM,
+};
 pub use herds::{herds_near, Herd, HERD_SQUARE};
 pub use idle::{
     idle_pool, Idle, IdlePool, IdleWhen, Stood, BOUT_SECONDS, IDLES_FILE, MAX_IDLE_RADIUS,
@@ -219,6 +225,7 @@ pub use journal::{JournalLine, JournalObjective, JournalQuest};
 pub use knowledge::{Explored, Knowledge, MapCell, PlayerKnowledge, RevealSource, MAX_AREA_SIDE};
 pub use landforms::Landforms;
 pub use law::{LawChoice, Sentence, Stop, StopStage};
+pub use leaguestones::{leaguestone_book, LeaguestoneBook, StandingStone, LEAGUESTONES_FILE};
 pub use library::{
     scholar_needs, text_book, Library, ScholarSteps, Text, TextBook, TextId, SCHOLAR_ATTITUDE,
     SCHOLAR_HOURS, TEXTS_FILE, TEXT_HOURS, TRANSLATION_TEACHES,
@@ -295,8 +302,8 @@ pub use robbers::{Holdup, RobberChoice};
 pub use sandbox::{sandbox, speak_every_tongue, stand_before, SandboxSetup};
 pub use save::{GameSave, GroundSave, SAVE_FORMAT};
 pub use scatter::{
-    generate_world_chunk, scatter_chunk, OverlayRules, Prop, ScatterRule, ScatterTable,
-    SCATTER_TABLE,
+    generate_world_chunk, scatter_chunk, OverlayRules, Prop, ScatterPatch, ScatterRule,
+    ScatterTable, SCATTER_TABLE,
 };
 pub use schedule::{RoadLeg, Schedule, Span, SpanProgress, Whereabouts};
 pub use sculpt::{bake, clear, clear_preview, Brush, ClearMode, Dab, Leftover, Patch, Sculptor};
