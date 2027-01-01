@@ -39,8 +39,7 @@ const EMBEDDED_TEXTURES: &[EmbeddedTexture] =
 
 /// The parsed built-in [`TerrainTextures`] mapping.
 pub fn bundled_terrain_textures() -> TerrainTextures {
-    parse_terrain_textures(TERRAIN_TEXTURES_RON)
-        .expect("the built-in terrain_textures.ron reads")
+    parse_terrain_textures(TERRAIN_TEXTURES_RON).expect("the built-in terrain_textures.ron reads")
 }
 
 /// GPU texture arrays and per-layer metadata bound to [`super::surface::PixelBase`].
@@ -379,12 +378,12 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn built_in_textures_build_32_layer_gpu_arrays_with_expected_formats_and_samplers() {
+    fn built_in_textures_build_37_layer_gpu_arrays_with_expected_formats_and_samplers() {
         let mapping = bundled_terrain_textures();
         let mut images = Assets::<Image>::default();
         let gpu = build_textures_gpu(&mapping, &mut images);
 
-        assert_eq!(gpu.layer_count, 32);
+        assert_eq!(gpu.layer_count, 37);
         assert!((gpu.macro_strength - 0.08).abs() < 1e-6);
         assert_eq!(
             mapping.tile_sizes_m[mapping.layer_of("withered_grass").unwrap()],
@@ -402,7 +401,7 @@ mod tests {
         let albedo = images.get(&gpu.albedo).unwrap();
         assert_eq!(albedo.texture_descriptor.size.width, 128);
         assert_eq!(albedo.texture_descriptor.size.height, 128);
-        assert_eq!(albedo.texture_descriptor.size.depth_or_array_layers, 32);
+        assert_eq!(albedo.texture_descriptor.size.depth_or_array_layers, 37);
         assert_eq!(albedo.texture_descriptor.mip_level_count, 1);
         assert_eq!(
             albedo.texture_descriptor.format,
@@ -419,7 +418,7 @@ mod tests {
         }
 
         let normal = images.get(&gpu.normal).unwrap();
-        assert_eq!(normal.texture_descriptor.size.depth_or_array_layers, 32);
+        assert_eq!(normal.texture_descriptor.size.depth_or_array_layers, 37);
         assert_eq!(normal.texture_descriptor.mip_level_count, 1);
         assert_eq!(normal.texture_descriptor.format, TextureFormat::Rgba8Unorm);
         match &normal.sampler {
@@ -433,7 +432,7 @@ mod tests {
         }
 
         let roughness = images.get(&gpu.roughness).unwrap();
-        assert_eq!(roughness.texture_descriptor.size.depth_or_array_layers, 32);
+        assert_eq!(roughness.texture_descriptor.size.depth_or_array_layers, 37);
         assert_eq!(roughness.texture_descriptor.mip_level_count, 1);
         assert_eq!(roughness.texture_descriptor.format, TextureFormat::R8Unorm);
         match &roughness.sampler {

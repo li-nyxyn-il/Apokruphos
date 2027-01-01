@@ -12,7 +12,7 @@
 //! tile, at a seeded spot inside it. A tile's candidate is kept with a
 //! seeded chance that makes the density come out right. Candidates sit in
 //! the first two thirds of their tile each way, so two props of one rule
-//! are never closer than a third of a tile: evenly spaced, with no clumps.
+//! are never closer than a third of a tile: evenly spaced where they grow.
 //! A rule for something rarer than one in a thousand cells, such as a spring,
 //! gives the side of its tiles instead (`every_cells`), and each tile keeps
 //! its candidate.
@@ -21,6 +21,17 @@
 //! ([`DOMAIN_SCATTER`]), never from `World.rng` and never from the chunk,
 //! so chunks agree with their neighbours and the same seed gives the same
 //! props.
+//!
+//! **Patches.** Spread evenly over a whole biome, everything looks the same for
+//! hundreds of miles (Casimir, 31 Dec 2026: groves and clusters, not an even
+//! spread). So a rule may be held to patches of the ground ([`ScatterPatch`]): a field
+//! of smooth noise lies over the world, and the rule holds only where the noise
+//! ranks between two percentages. Rules that name the same field and size share
+//! its patches, whatever biome they are in: trees of two kinds that ask for the
+//! same share stand in one grove, one that asks for the share below it rings
+//! the grove, and a forest goes on over a border. A density is the density
+//! inside the patch. Two patches on one rule hold it to where both do: small
+//! groves, but only in some stretches of country.
 //!
 //! **Height bands.** A rule can be held to a band of height within its biome
 //! (`from_metres`, `below_metres`): Shentzlia is one painted biome whose
@@ -84,6 +95,91 @@ pub struct ScatterRule {
     pub from_metres: i32,
     /// The prop stands only on ground below this, in metres above the sea.
     pub below_metres: i32,
+    /// The patches of ground the rule is held to: all of them.
+    pub patches: [Option<ScatterPatch>; MAX_PATCHES],
+}
+
+/// The most patches one rule can be held to.
+pub const MAX_PATCHES: usize = 2;
+
+/// A share of the ground, in patches: where a field of smooth noise ranks from
+/// `from` up to `to` per cent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct ScatterPatch {
+    /// Which field of noise: any number. Rules that give the same field and
+    /// `cells` have the same patches.
+    pub field: u32,
+    /// About how wide a patch is, in cells.
+    pub cells: i32,
+    #[serde(default)]
+    pub from: u32,
+    #[serde(default = "whole")]
+    pub to: u32,
+}
+
+fn whole() -> u32 {
+    100
+}
+
+/// In place of a rule's list, for the draws of the patches' noise.
+const PATCH_DRAW: u64 = u64::MAX;
+
+/// The noise's value, 0 to 1023, that each 5 per cent of the ground lies
+/// below, measured over two million places. Smooth noise keeps to the middle
+/// of its range, so a share of the range is not that share of the ground.
+const NOISE_RANKS: [i64; 21] = [
+    0, 226, 279, 318, 351, 382, 409, 436, 461, 486, 511, 535, 560, 586, 612, 640, 670, 703, 743,
+    795, 1024,
+];
+
+impl ScatterPatch {
+    /// Whether `cell` is in the patch.
+    pub fn holds(&self, seed: u64, cell: WorldCell) -> bool {
+        let rank = self.rank(seed, cell);
+        (i64::from(self.from) * 10..i64::from(self.to) * 10).contains(&rank)
+    }
+
+    /// The share of the ground in the patch, in per cent.
+    pub fn share(&self) -> u32 {
+        self.to - self.from
+    }
+
+    /// How high the field's noise ranks at `cell`, in thousandths of the
+    /// ground. Whole numbers only, so every machine and `wasm32` agree.
+    fn rank(&self, seed: u64, cell: WorldCell) -> i64 {
+        // The finer one frays the patches' edges.
+        let fine = (self.cells / 3).max(2);
+        let noise =
+            (self.octave(seed, self.cells, 0, cell) * 3 + self.octave(seed, fine, 1, cell)) / 4;
+        let i = NOISE_RANKS[1..20].partition_point(|&below| below <= noise);
+        let (low, high) = (NOISE_RANKS[i], NOISE_RANKS[i + 1]);
+        let part = (noise - low).max(0) * 50 / (high - low);
+        (i as i64 * 50 + part).min(999)
+    }
+
+    /// Smooth noise from 0 to 1023, with a corner every `spacing` cells.
+    fn octave(&self, seed: u64, spacing: i32, octave: u64, cell: WorldCell) -> i64 {
+        let (cx, cy) = (cell.x.div_euclid(spacing), cell.y.div_euclid(spacing));
+        let corner = |x: i32, y: i32| {
+            let place = [
+                PATCH_DRAW,
+                u64::from(self.field),
+                spacing as u64 * 2 + octave,
+                key(cx.wrapping_add(x)),
+                key(cy.wrapping_add(y)),
+            ];
+            (derive(seed, DOMAIN_SCATTER, &place) % 1024) as i64
+        };
+        // How far across the square, eased, in 256ths.
+        let across = |c: i32| {
+            let t = i64::from(c.rem_euclid(spacing)) * 256 / i64::from(spacing);
+            (t * t * (3 * 256 - 2 * t)) >> 16
+        };
+        let (tx, ty) = (across(cell.x), across(cell.y));
+        let top = corner(0, 0) * (256 - tx) + corner(1, 0) * tx;
+        let bottom = corner(0, 1) * (256 - tx) + corner(1, 1) * tx;
+        (top * (256 - ty) + bottom * ty) >> 16
+    }
 }
 
 impl ScatterRule {
@@ -103,7 +199,18 @@ impl ScatterRule {
             keep,
             from_metres: text.from_metres,
             below_metres: text.below_metres,
+            patches: std::array::from_fn(|i| text.patches.get(i).copied()),
         }
+    }
+
+    /// Whether the rule's patches hold `cell`.
+    pub fn holds_at(&self, seed: u64, cell: WorldCell) -> bool {
+        (self.patches.iter().flatten()).all(|patch| patch.holds(seed, cell))
+    }
+
+    /// The share of the ground the rule's patches leave it, in ten thousandths.
+    pub fn share(&self) -> u32 {
+        (self.patches.iter().flatten()).fold(10_000, |share, patch| share * patch.share() / 100)
     }
 
     /// The cell the rule's candidate in tile `(tx, ty)` stands on. `group`
@@ -160,6 +267,8 @@ struct RuleText {
     from_metres: i32,
     #[serde(default = "highest")]
     below_metres: i32,
+    #[serde(default)]
+    patches: Vec<ScatterPatch>,
 }
 
 #[derive(Deserialize)]
@@ -231,7 +340,7 @@ impl ScatterTable {
     /// Reads a scatter table against the biome table it names biomes from.
     /// Refuses an unknown biome or prop, a biome listed twice, two props
     /// with one key, more than 255 props, a density outside 1 to 1000, and a
-    /// height band with no height in it. The overlays' rules are refused for
+    /// height band with no height in it, and patches of no size or share. The overlays' rules are refused for
     /// the same, and for a negative field.
     pub fn from_text(text: &str, biomes: &BiomeTable) -> Result<ScatterTable, MapError> {
         let parsed: TableText = ron::from_str(text).map_err(|e| bad(e.to_string()))?;
@@ -370,8 +479,10 @@ impl ScatterTable {
             }
             let s = rule.spacing;
             let tile = (cell.x.div_euclid(s), cell.y.div_euclid(s));
-            (rule.spot(seed, (group, i), tile) == cell && rule.keeps(seed, (group, i), tile))
-                .then_some(rule.prop)
+            (rule.spot(seed, (group, i), tile) == cell
+                && rule.keeps(seed, (group, i), tile)
+                && rule.holds_at(seed, cell))
+            .then_some(rule.prop)
         })
     }
 
@@ -398,6 +509,7 @@ impl ScatterTable {
                         if (lo.x..hi.x).contains(&at.x)
                             && (lo.y..hi.y).contains(&at.y)
                             && rule.keeps(seed, (group, i), (tx, ty))
+                            && rule.holds_at(seed, at)
                         {
                             cells.insert(at);
                         }
@@ -445,6 +557,23 @@ fn read_rules(
                 "\"{}\" in \"{owner}\" has an empty height band: from {} to below {} metres",
                 rule.prop, made.from_metres, made.below_metres
             )));
+        }
+        if rule.patches.len() > MAX_PATCHES {
+            return Err(bad(format!(
+                "\"{}\" in \"{owner}\" has {} patches; give {MAX_PATCHES} at most",
+                rule.prop,
+                rule.patches.len()
+            )));
+        }
+        for patch in &rule.patches {
+            let sized = (2..=MAX_EVERY_CELLS as i32).contains(&patch.cells);
+            if !sized || patch.from >= patch.to || patch.to > 100 {
+                return Err(bad(format!(
+                    "\"{}\" in \"{owner}\" has a patch of {} cells from {} to {} per cent; \
+                     give 2 to {MAX_EVERY_CELLS} cells and a share between 0 and 100",
+                    rule.prop, patch.cells, patch.from, patch.to
+                )));
+            }
         }
         rules.push(made);
     }

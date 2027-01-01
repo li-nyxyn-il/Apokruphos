@@ -5,7 +5,7 @@
   "recipe": "A - crisp ramp-locked to palette v2.3, no dither",
   "resolution": "128x128",
   "normal_convention": "OpenGL tangent space (+Y up), 8-bit RGB, re-normalised per pixel after downscale",
-  "count": 27,
+  "count": 37,
   "all_palette_compliant": true,
   "textures": [
     {
@@ -2749,7 +2749,7 @@
           "name": "Sun Stone",
           "ramp": "Warm stone / sand",
           "pixels": 1393,
-          "share": 0.0850
+          "share": 0.085
         },
         {
           "hex": "#BFA991",
@@ -2789,6 +2789,266 @@
           1.01,
           1.07
         ]
+      }
+    },
+    {
+      "slug": "valley_meadow",
+      "source_provider": "varif-art/tools/ground_textures.py",
+      "source_asset_id": "grass_meadow_004",
+      "palette_version": "2.5",
+      "recipe": "coloured by rank over the source's height and tiling clumps, 128x128",
+      "palette_compliant": true,
+      "colours": [
+        {
+          "hex": "#2D4C19",
+          "name": "Basin Green Shade",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 1475
+        },
+        {
+          "hex": "#545B35",
+          "name": "Needle Lit",
+          "ramp": "Conifer greens",
+          "pixels": 655
+        },
+        {
+          "hex": "#4F681E",
+          "name": "Basin Green Mid",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 8192
+        },
+        {
+          "hex": "#74852C",
+          "name": "Basin Green Lit",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 5407
+        },
+        {
+          "hex": "#929B2E",
+          "name": "Basin Green Highlight",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 655
+        }
+      ],
+      "files": {
+        "albedo": "valley_meadow/valley_meadow_albedo_128.png",
+        "normal_gl": "valley_meadow/valley_meadow_normal_gl_128.png",
+        "roughness": "valley_meadow/valley_meadow_roughness_128.png",
+        "displacement": "valley_meadow/valley_meadow_disp_128.png"
+      }
+    },
+    {
+      "slug": "steppe_grass",
+      "source_provider": "varif-art/tools/ground_textures.py",
+      "source_asset_id": "grass_meadow_004",
+      "palette_version": "2.5",
+      "recipe": "coloured by rank over the source's height and tiling clumps, 128x128",
+      "palette_compliant": true,
+      "colours": [
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 984
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2293
+        },
+        {
+          "hex": "#BA9974",
+          "name": "Ornament Gold",
+          "ramp": "Gold / bronze",
+          "pixels": 4915
+        },
+        {
+          "hex": "#BD9B68",
+          "name": "Straw Lit",
+          "ramp": "Dry grass / straw",
+          "pixels": 3277
+        },
+        {
+          "hex": "#B9B05E",
+          "name": "Grass Lit",
+          "ramp": "Meadow and grass",
+          "pixels": 4096
+        },
+        {
+          "hex": "#D7CB75",
+          "name": "Grass Sun",
+          "ramp": "Meadow and grass",
+          "pixels": 819
+        }
+      ],
+      "files": {
+        "albedo": "steppe_grass/steppe_grass_albedo_128.png",
+        "normal_gl": "steppe_grass/steppe_grass_normal_gl_128.png",
+        "roughness": "steppe_grass/steppe_grass_roughness_128.png",
+        "displacement": "steppe_grass/steppe_grass_disp_128.png"
+      }
+    },
+    {
+      "slug": "sage_flats",
+      "source_provider": "varif-art/tools/ground_textures.py",
+      "source_asset_id": "rocky_trail_02",
+      "palette_version": "2.5",
+      "recipe": "coloured by rank over the source's height and tiling clumps, 128x128",
+      "palette_compliant": true,
+      "colours": [
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1311
+        },
+        {
+          "hex": "#927955",
+          "name": "Sun Stone",
+          "ramp": "Warm stone / sand",
+          "pixels": 3932
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 4916
+        },
+        {
+          "hex": "#A7A391",
+          "name": "Warm Silver",
+          "ramp": "Black-blood silver",
+          "pixels": 3276
+        },
+        {
+          "hex": "#6D7A65",
+          "name": "River Teal",
+          "ramp": "Water",
+          "pixels": 1966
+        },
+        {
+          "hex": "#56593B",
+          "name": "Grass Mid",
+          "ramp": "Meadow and grass",
+          "pixels": 983
+        }
+      ],
+      "files": {
+        "albedo": "sage_flats/sage_flats_albedo_128.png",
+        "normal_gl": "sage_flats/sage_flats_normal_gl_128.png",
+        "roughness": "sage_flats/sage_flats_roughness_128.png",
+        "displacement": "sage_flats/sage_flats_disp_128.png"
+      }
+    },
+    {
+      "slug": "piedmont_meadow",
+      "source_provider": "varif-art/tools/ground_textures.py",
+      "source_asset_id": "grass_meadow_004",
+      "palette_version": "2.5",
+      "recipe": "coloured by rank over the source's height and tiling clumps, 128x128",
+      "palette_compliant": true,
+      "colours": [
+        {
+          "hex": "#513F29",
+          "name": "Straw Shade",
+          "ramp": "Dry grass / straw",
+          "pixels": 1311
+        },
+        {
+          "hex": "#8C6F45",
+          "name": "Straw Mid",
+          "ramp": "Dry grass / straw",
+          "pixels": 4915
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 1966
+        },
+        {
+          "hex": "#56593B",
+          "name": "Grass Mid",
+          "ramp": "Meadow and grass",
+          "pixels": 4588
+        },
+        {
+          "hex": "#545B35",
+          "name": "Needle Lit",
+          "ramp": "Conifer greens",
+          "pixels": 2294
+        },
+        {
+          "hex": "#B9B05E",
+          "name": "Grass Lit",
+          "ramp": "Meadow and grass",
+          "pixels": 1310
+        }
+      ],
+      "files": {
+        "albedo": "piedmont_meadow/piedmont_meadow_albedo_128.png",
+        "normal_gl": "piedmont_meadow/piedmont_meadow_normal_gl_128.png",
+        "roughness": "piedmont_meadow/piedmont_meadow_roughness_128.png",
+        "displacement": "piedmont_meadow/piedmont_meadow_disp_128.png"
+      }
+    },
+    {
+      "slug": "mossy_pebbles",
+      "source_provider": "varif-art/tools/ground_textures.py",
+      "source_asset_id": "ganges_river_pebbles",
+      "palette_version": "2.5",
+      "recipe": "coloured by rank over the source's height and tiling clumps, 128x128",
+      "palette_compliant": true,
+      "colours": [
+        {
+          "hex": "#3A3F31",
+          "name": "Grass Shade",
+          "ramp": "Meadow and grass",
+          "pixels": 2294
+        },
+        {
+          "hex": "#545B35",
+          "name": "Needle Lit",
+          "ramp": "Conifer greens",
+          "pixels": 2949
+        },
+        {
+          "hex": "#4F681E",
+          "name": "Basin Green Mid",
+          "ramp": "Basin greens (river-basin grass)",
+          "pixels": 2294
+        },
+        {
+          "hex": "#55534A",
+          "name": "Granite Mid",
+          "ramp": "Granite greys",
+          "pixels": 2622
+        },
+        {
+          "hex": "#665741",
+          "name": "Sandstone",
+          "ramp": "Warm stone / sand",
+          "pixels": 2949
+        },
+        {
+          "hex": "#928773",
+          "name": "Granite Lit",
+          "ramp": "Granite greys",
+          "pixels": 2293
+        },
+        {
+          "hex": "#A7A391",
+          "name": "Warm Silver",
+          "ramp": "Black-blood silver",
+          "pixels": 983
+        }
+      ],
+      "files": {
+        "albedo": "mossy_pebbles/mossy_pebbles_albedo_128.png",
+        "normal_gl": "mossy_pebbles/mossy_pebbles_normal_gl_128.png",
+        "roughness": "mossy_pebbles/mossy_pebbles_roughness_128.png",
+        "displacement": "mossy_pebbles/mossy_pebbles_disp_128.png"
       }
     }
   ],

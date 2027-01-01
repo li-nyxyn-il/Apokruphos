@@ -190,6 +190,7 @@ const TABLE_FILES: &[(&str, &str)] = tables![
     "shentzlia",
     "upper_shentz",
     "vin_vonelhyl",
+    "yhlgrym_valley",
     "yhlvyn_gorge",
 ];
 
