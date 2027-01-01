@@ -16,9 +16,9 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use varif_core::combat::SPEED_SLOW;
+use varif_core::combat::SPEED_NORMAL;
 use varif_core::mob::Family;
-use varif_core::{mob, MobDef, MobUid, Season, WorldCell};
+use varif_core::{mob, MobDef, MobState, MobUid, Season, WorldCell};
 
 use super::fauna::shapes::shape_of;
 use super::ground::{TerrainStream, ViewFocus};
@@ -41,6 +41,8 @@ const SPIRIT_COLOUR: &str = "Void Ink";
 /// cell. PLACEHOLDER.
 const HOP: f32 = 0.22;
 const HOPS: f32 = 2.0;
+/// Small game that walks slower than this does not hop: a turtle.
+const HOPS_FROM: u32 = 4;
 /// How long a model takes to reach the cell its creature has moved to, in
 /// seconds. PLACEHOLDER.
 pub const EASE_SECONDS: f32 = 0.6;
@@ -65,6 +67,8 @@ pub struct Glide {
     height: f32,
     /// It goes in hops.
     hops: bool,
+    /// How long it takes to the next cell, in seconds.
+    ease: f32,
 }
 
 impl Glide {
@@ -77,6 +81,7 @@ impl Glide {
             heading,
             height,
             hops: false,
+            ease: EASE_SECONDS,
         }
     }
 
@@ -107,12 +112,12 @@ impl Glide {
             }
             self.cell = cell;
         }
-        self.left = (self.left - seconds / EASE_SECONDS).max(0.0);
+        self.left = (self.left - seconds / self.ease).max(0.0);
     }
 
     /// The cell it is over and its place in it, as the ground's functions
     /// take them.
-    fn place(&self) -> ViewFocus {
+    pub(super) fn place(&self) -> ViewFocus {
         let offset = self.offset();
         let over = (offset + 0.5).floor();
         ViewFocus {
@@ -186,6 +191,7 @@ pub(crate) fn draw_mobs(
         };
         drawn.push((model.0, id.0));
         let mut now = *glide;
+        now.ease = ease_of(creature.state, mob(&creature.def));
         now.follow(creature.cell, time.delta_secs());
         now.height = ground_under(&now, stream).unwrap_or(now.height);
         glide.set_if_neq(now);
@@ -205,7 +211,7 @@ pub(crate) fn draw_mobs(
             continue;
         };
         glide.height = height;
-        glide.hops = def.family == Family::SmallGame && def.combat_speed > SPEED_SLOW;
+        glide.hops = def.family == Family::SmallGame && def.walk >= HOPS_FROM;
         // Creatures keep below the townsfolk's IDs; past that many they share.
         let id = (SURFACE_ID_OBJECT_BASE..PERSON_ID_BASE)
             .find(|id| drawn.iter().all(|&(_, taken)| taken != *id))
@@ -223,6 +229,19 @@ pub(crate) fn draw_mobs(
             MobModel(creature.uid),
             Name::new(format!("Creature: {}", def.name)),
         ));
+    }
+}
+
+/// How long a creature takes to the next cell: one that goes about its day
+/// goes at its own walk.
+fn ease_of(state: MobState, def: Option<&MobDef>) -> f32 {
+    let at_ease = matches!(
+        state,
+        MobState::Idle | MobState::Wander | MobState::Forage | MobState::Return
+    );
+    match def.filter(|_| at_ease) {
+        Some(def) => EASE_SECONDS * (SPEED_NORMAL as f32 / def.walk as f32).max(1.0),
+        None => EASE_SECONDS,
     }
 }
 

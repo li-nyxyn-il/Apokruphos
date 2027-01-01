@@ -21,10 +21,10 @@
 //! only reads the world.
 
 use bevy::prelude::*;
-use varif_core::{Material, WorldCell};
+use varif_core::{Material, WorldCell, HORSE};
 
-use super::camp::beast_mesh;
-use super::company::{Travellers, SADDLE};
+use super::company::Travellers;
+use super::mounts::{saddle_of, Mounts, SADDLE};
 use super::params::{GroundView, ViewHolders};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode};
 use super::surface::SurfaceObjectId;
@@ -136,8 +136,11 @@ pub(crate) fn place_party_model(
     ),
     mut meshes: ResMut<Assets<Mesh>>,
     mut models: Query<(&mut Transform, &mut Visibility), With<PartyModel>>,
-    mut horses: Query<&mut Visibility, (With<PartyHorse>, Without<PartyModel>)>,
-    mut facing: Local<Facing>,
+    mut horses: Query<
+        (&mut Visibility, &mut Transform, &mut Mesh3d),
+        (With<PartyHorse>, Without<PartyModel>),
+    >,
+    (mut facing, mut mounts): (Local<Facing>, Local<Mounts>),
 ) {
     let GroundView {
         ground,
@@ -168,7 +171,7 @@ pub(crate) fn place_party_model(
             palette.swatch("Skin Light"),
             Material::Skin,
         ));
-        let horse = meshes.add(beast_mesh(palette));
+        let horse = mounts.mesh(HORSE, palette, &mut meshes);
         commands
             .spawn((
                 Transform::default(),
@@ -205,6 +208,7 @@ pub(crate) fn place_party_model(
             });
         return;
     }
+    let kind = company.mount.unwrap_or(HORSE);
     let fighting = tactical.is_some_and(|view| view.engaged())
         || game.is_some_and(|game| game.0.fights_live());
     // On the way the party is somewhere below, too small to see.
@@ -218,13 +222,22 @@ pub(crate) fn place_party_model(
                 .and_then(|stream| feet_height(stream, &focus))
                 .or(facing.height);
             facing.height = height;
-            let raised = if company.player_rides { SADDLE } else { 0.0 };
+            let raised = if company.player_rides {
+                saddle_of(kind)
+            } else {
+                0.0
+            };
             let feet = feet_position(&focus, height.unwrap_or(0.0) + raised, *origin);
             Some(Transform::from_translation(feet).with_rotation(facing_rotation(facing.heading)))
         }
         _ => None,
     };
-    for mut visibility in &mut horses {
+    for (mut visibility, mut under, mut shape) in &mut horses {
+        let mesh = mounts.mesh(kind, &ground.palette, &mut meshes);
+        if shape.0 != mesh {
+            shape.0 = mesh;
+            under.translation = Vec3::NEG_Y * saddle_of(kind);
+        }
         visibility.set_if_neq(if company.player_rides {
             Visibility::Inherited
         } else {

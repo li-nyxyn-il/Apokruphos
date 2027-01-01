@@ -19,9 +19,7 @@
 //! spawn by height, mist and hour (Fauna 6.8), which is not built either,
 //! so they are only met through [`crate::Command::MeetMobs`].
 
-use crate::combat::{
-    Archetype, DamageKind, DefeatTable, Fate, SPEED_BRISK, SPEED_NORMAL, SPEED_SLOW,
-};
+use crate::combat::{Archetype, DamageKind, DefeatTable, Fate, SPEED_NORMAL};
 use crate::faction::FactionId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -166,9 +164,14 @@ pub struct MobDef {
     /// Flat damage taken off each hit: hide, fur.
     #[serde(default)]
     pub armour: u32,
-    /// Sixteenths of a cell per sub-step: 12, 16 or 20 (AI design 10;
-    /// PLACEHOLDER mapping from Fauna's speed multiple).
+    /// How fast it runs, in sixteenths of a cell per sub-step, where 16 is
+    /// someone hale, in [`RUNS`] (Casimir, 31 Dec 2026: different animals,
+    /// different speeds). PLACEHOLDER.
     pub combat_speed: u32,
+    /// How fast it goes about its day, in sixteenths of a person's walk.
+    /// PLACEHOLDER.
+    #[serde(default = "as_people_walk")]
+    pub walk: u32,
     /// Morale at the start of a fight, 0 to 100 (combat spec 8).
     pub morale: i32,
     /// Size class for who keeps a contested cell: 1 for a person or
@@ -203,11 +206,36 @@ pub struct MobDef {
     /// not health, and a plain wraith takes no harm from ordinary weapons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit: Option<Spirit>,
+    /// Whoever owns one can ride it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ridden: bool,
+    /// What it takes to tame a wild one ([`crate::taming`]). Left out for
+    /// those nobody can tame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taming: Option<Taming>,
+}
+
+/// What it takes to tame a wild animal (Fauna 6.10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taming {
+    /// The rank of [`crate::Skill::AnimalHandling`] it asks for.
+    pub rank: u32,
+    /// How many times it must take food from the hand. Each rank past the one
+    /// it asks for saves one.
+    pub meals: u32,
 }
 
 fn one() -> u8 {
     1
 }
+
+fn as_people_walk() -> u32 {
+    SPEED_NORMAL
+}
+
+/// The slowest and the fastest [`MobDef::combat_speed`]. Someone who sprints
+/// goes at about 29 in a fight in real time.
+pub const RUNS: std::ops::RangeInclusive<u32> = 8..=28;
 
 /// The most a group may hold, so that it lines up in the scene.
 pub const MAX_GROUP: u8 = 8;
@@ -237,11 +265,27 @@ impl MobDef {
         if least == 0 || least > max {
             return Some(format!("the damage ({least}, {max}) must run from 1 up"));
         }
-        if ![SPEED_SLOW, SPEED_NORMAL, SPEED_BRISK].contains(&self.combat_speed) {
+        if !RUNS.contains(&self.combat_speed) {
             return Some(format!(
-                "combat_speed {} is not {SPEED_SLOW}, {SPEED_NORMAL} or {SPEED_BRISK}",
-                self.combat_speed
+                "combat_speed {} is not {} to {}",
+                self.combat_speed,
+                RUNS.start(),
+                RUNS.end()
             ));
+        }
+        if self.walk == 0 || self.walk > self.combat_speed {
+            return Some(format!(
+                "walk {} is not from 1 up to its combat_speed",
+                self.walk
+            ));
+        }
+        if let Some(Taming { rank, meals }) = self.taming {
+            if !self.huntable() || self.hostile {
+                return Some("only a wild animal that is no foe can be tamed".to_string());
+            }
+            if rank > crate::skills::MAX_RANK || meals == 0 {
+                return Some(format!("its taming asks for rank {rank} and {meals} meals"));
+            }
         }
         if !(0..=100).contains(&self.morale) {
             return Some(format!("morale {} is not 0 to 100", self.morale));
@@ -321,11 +365,13 @@ impl MobDef {
     /// How the planner plays it when the party hunts it: its default
     /// intent is to get away (combat spec 8). A skittish animal only runs;
     /// one that has a temper runs until it is hurt and then turns on the
-    /// hunter; a bound one holds its place.
+    /// hunter; a bound one holds its place, and a pack comes at the hunter
+    /// (Casimir, 31 Dec 2026: wolves do not run while the pack stands).
     pub fn hunted_archetype(&self) -> Archetype {
         match self.temperament {
             Temperament::Skittish => Archetype::Skittish,
             Temperament::Bound => Archetype::Anchor,
+            Temperament::Hunting => self.archetype(),
             _ => Archetype::Avoider,
         }
     }
@@ -412,7 +458,8 @@ const MOB_FILES: &[(&str, &str)] = &[
     ("wolf", include_str!("../../../data/mobs/wolf.ron")),
 ];
 
-/// The species people ride (C7). PLACEHOLDER: the one breed there is.
+/// The species stables sell to ride (C7). PLACEHOLDER: the one breed there is.
+/// Others are ridden too ([`is_ridden`]).
 pub const HORSE: &str = "horse";
 /// The species that draws wagons.
 pub const OX: &str = "ox";
@@ -443,6 +490,11 @@ pub fn mobs() -> &'static BTreeMap<MobId, MobDef> {
 /// One species by key.
 pub fn mob(id: &MobId) -> Option<&'static MobDef> {
     mobs().get(id)
+}
+
+/// Whether people ride this species.
+pub fn is_ridden(id: &MobId) -> bool {
+    mob(id).is_some_and(|def| def.ridden)
 }
 
 /// Whether the species is a wraith or a kryptid.
@@ -524,6 +576,13 @@ pub(crate) fn animal_name(animals: &[Animal]) -> String {
 /// The share of its health an animal gets back each midnight, one part in
 /// this many. PLACEHOLDER.
 const HEALTH_DAYS: u32 = 10;
+
+impl Animal {
+    /// Whether it can be ridden: alive, and of a species that is.
+    pub fn is_mount(&self) -> bool {
+        !self.condition.dead && is_ridden(&self.mob)
+    }
+}
 
 impl Condition {
     /// A fresh animal of `def`: full health, fatigue and resilience at the
@@ -644,7 +703,10 @@ mod tests {
     fn hunted_animals_mean_to_get_away() {
         let wolf = mob(&MobId::new("wolf")).unwrap();
         assert_eq!(wolf.archetype(), Archetype::PackHunter);
-        assert_eq!(wolf.hunted_archetype(), Archetype::Avoider);
+        // But a pack stands by its own.
+        assert_eq!(wolf.hunted_archetype(), Archetype::PackHunter);
+        let bison = mob(&MobId::new("bison")).unwrap();
+        assert_eq!(bison.hunted_archetype(), Archetype::Avoider);
         let jackalope = mob(&MobId::new("jackalope")).unwrap();
         assert_eq!(jackalope.hunted_archetype(), Archetype::Skittish);
     }

@@ -2,10 +2,11 @@
 //! migratory flocks of grackles).
 //!
 //! - **Grackles.** By the hundred, black, in flocks that swell and fold as they
-//!   go. In autumn they come over on their way south and in spring on their
-//!   way north, one flock after another. In winter great flocks roam the low
-//!   country, and in any season but the breeding one they wheel over their
-//!   roost before dark.
+//!   go. Where they are goes by the date and the place
+//!   ([`varif_core::migration`]): in autumn they pass over on their way south
+//!   and in spring on their way north, for a few weeks at any one place; in
+//!   winter great flocks roam the south, and wheel over their roosts before
+//!   dark; in summer there are a few here and there. Ducks go with them.
 //! - **The others** are the country's own (Fauna sections 4 and 5): eagles and
 //!   the white falcon over Shentz, the red falcon over Ptormia, ravens nearly
 //!   everywhere, ducks where it is wet, songbirds low about the party, and an
@@ -23,6 +24,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::math::DVec2;
 use bevy::prelude::*;
+use varif_core::migration::{grackles, grackles_roost, Grackles};
 use varif_core::{Season, SkyState};
 
 use super::shapes::Drove;
@@ -119,9 +121,15 @@ pub struct Wanted {
     pub flocks: u32,
 }
 
-/// The birds over `biome` in `season` at `hour`. `night` is when the stars are
+/// The birds over `biome` in `season` at `hour`, where `grackles` says what the
+/// grackles do, and whether they roost near by. `night` is when the stars are
 /// out.
-pub fn birds_of(biome: Option<&str>, season: Season, hour: u32, night: bool) -> Vec<Wanted> {
+pub fn birds_of(
+    biome: Option<&str>,
+    season: Season,
+    (hour, night): (u32, bool),
+    (grackles, roost): (Grackles, bool),
+) -> Vec<Wanted> {
     let biome = biome.unwrap_or("");
     let is = |names: &[&str]| names.contains(&biome);
     let wanted = |bird, count, high, way, flocks| Wanted {
@@ -181,28 +189,23 @@ pub fn birds_of(biome: Option<&str>, season: Season, hour: u32, night: bool) -> 
         Way::Round(14.0),
         songs,
     ));
-    // North in spring and south in autumn; between them, wherever.
-    let (north, south) = (0.0, PI);
-    match season {
-        Season::Autumn | Season::Spring => {
-            let way = Way::Over(if season == Season::Spring {
-                north
-            } else {
-                south
-            });
-            birds.push(wanted(Bird::Grackle, (400, 900), (32.0, 75.0), way, 3));
+    match grackles {
+        Grackles::None => {}
+        Grackles::Passing { north, flocks } => {
+            let way = Way::Over(if north { 0.0 } else { PI });
+            birds.push(wanted(Bird::Grackle, (400, 900), (32.0, 75.0), way, flocks));
             birds.push(wanted(Bird::Duck, (9, 21), (60.0, 110.0), way, 1));
         }
-        Season::Winter => {
-            let way = Way::Over(2.1);
-            birds.push(wanted(Bird::Grackle, (250, 600), (22.0, 50.0), way, 2));
+        Grackles::Roaming { flocks, heading } => {
+            let way = Way::Over((heading as f32).to_radians());
+            birds.push(wanted(Bird::Grackle, (250, 600), (22.0, 50.0), way, flocks));
         }
-        Season::Summer => {
-            let way = Way::Over(1.2);
-            birds.push(wanted(Bird::Grackle, (25, 70), (14.0, 30.0), way, 1));
+        Grackles::Breeding => {
+            let way = Way::Round(35.0);
+            birds.push(wanted(Bird::Grackle, (12, 40), (12.0, 24.0), way, 1));
         }
     }
-    if ROOST_HOURS.contains(&hour) && season != Season::Summer {
+    if ROOST_HOURS.contains(&hour) && roost {
         birds.push(wanted(
             Bird::Grackle,
             (700, 1_100),
@@ -459,23 +462,31 @@ pub(crate) fn draw_birds(
     }
     let party = place_of(&focus);
     let seconds = stage.seconds();
+    let night = sky.as_ref().is_some_and(|sky| sky.mode == LightMode::Night);
     let wanted = if grounded(sky.as_deref()) {
         Vec::new()
     } else {
+        let (seed, day_of_year) = (ground.gen.seed, game.0.date.day_of_year);
+        let day = game.0.absolute_minute() / (24 * 60);
         birds_of(
             ground.gen.maps.biome_at(focus.cell),
-            Season::of_day(game.0.date.day_of_year),
-            game.0.hour,
-            sky.is_some_and(|sky| sky.mode == LightMode::Night),
+            Season::of_day(day_of_year),
+            (game.0.hour, night),
+            (
+                grackles(seed, day, day_of_year, focus.cell),
+                grackles_roost(seed, day, day_of_year, focus.cell),
+            ),
         )
     };
-    // The birds here now, and those that fly off or settle out of sight.
+    // The birds here now, and those that fly off or settle out of sight. A
+    // flock on its way goes on, though no other comes after it.
     birds.flocks.retain(|flock| {
         let off = flock.middle().distance(party) as f32;
         off < match flock.wanted.way {
             Way::Over(_) => GONE_AT,
             Way::Round(radius) => 220.0 + radius * 2.0,
-        } && wanted.contains(&flock.wanted)
+        } && (wanted.contains(&flock.wanted)
+            || matches!(flock.wanted.way, Way::Over(_)) && !night && !wanted.is_empty())
     });
     let first = birds.flocks.is_empty();
     for want in &wanted {
@@ -524,42 +535,60 @@ fn height_under(ground: &Ground, far: &FarTerrain, place: DVec2) -> f32 {
 mod tests {
     use super::*;
 
-    fn grackles(biome: &str, season: Season, hour: u32) -> Vec<Wanted> {
-        let mut birds = birds_of(Some(biome), season, hour, false);
+    const PASSING: Grackles = Grackles::Passing {
+        north: false,
+        flocks: 3,
+    };
+    const ROAMING: Grackles = Grackles::Roaming {
+        flocks: 2,
+        heading: 120,
+    };
+
+    fn flocks(biome: &str, does: Grackles, hour: u32, roost: bool) -> Vec<Wanted> {
+        let when = (hour, false);
+        let mut birds = birds_of(Some(biome), Season::Winter, when, (does, roost));
         birds.retain(|want| want.bird == Bird::Grackle);
         birds
     }
 
-    /// Grackles go north in spring and south in autumn, wheel over their roost
-    /// before dark, and keep off the high road, where little lives.
+    /// Grackles go the way their migration says, wheel over their roost before
+    /// dark, are not there when they are elsewhere, and keep off the high
+    /// road, where little lives.
     #[test]
-    fn grackles_migrate_with_the_seasons() {
-        for (season, south) in [(Season::Spring, -1.0), (Season::Autumn, 1.0)] {
-            for want in grackles("shentzlia", season, 10) {
+    fn grackles_go_where_their_migration_says() {
+        for (north, south) in [(true, -1.0), (false, 1.0)] {
+            let passing = Grackles::Passing { north, flocks: 3 };
+            for want in flocks("shentzlia", passing, 10, false) {
                 let flock = Flock::new(want, 7, DVec2::ZERO, false);
                 let later = Flock {
                     age: 40.0,
                     ..flock.clone()
                 };
                 let gone = later.middle() - flock.middle();
-                assert!(gone.y * south > 300.0, "{season:?}: {gone}");
+                assert!(gone.y * south > 300.0, "{north}: {gone}");
                 assert!(want.count.0 > 200);
             }
         }
         let roosting = |hour| {
-            let flocks = grackles("shentzlia", Season::Winter, hour);
+            let flocks = flocks("shentzlia", Grackles::None, hour, true);
             flocks.iter().any(|want| matches!(want.way, Way::Round(_)))
         };
         assert!(roosting(17) && !roosting(10));
-        assert!(grackles("upper_shentz", Season::Autumn, 10).is_empty());
-        assert!(birds_of(None, Season::Autumn, 10, false).is_empty());
+        assert!(flocks("shentzlia", Grackles::None, 17, false).is_empty());
+        assert!(flocks("upper_shentz", PASSING, 10, false).is_empty());
+        let nowhere = birds_of(None, Season::Autumn, (10, false), (PASSING, true));
+        assert!(nowhere.is_empty());
     }
 
     /// No bird jumps: each is where its pace could have brought it.
     #[test]
     fn birds_fly_without_a_jump() {
-        for season in Season::ALL {
-            for want in birds_of(Some("shentzlia"), season, 17, false) {
+        for (season, does) in [
+            (Season::Winter, ROAMING),
+            (Season::Autumn, PASSING),
+            (Season::Summer, Grackles::Breeding),
+        ] {
+            for want in birds_of(Some("shentzlia"), season, (17, false), (does, true)) {
                 let flock = Flock::new(want, 11, DVec2::ZERO, false);
                 for n in 0..flock.count.min(40) {
                     for step in 0..200 {

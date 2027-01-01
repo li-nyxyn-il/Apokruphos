@@ -2060,7 +2060,7 @@ fn a_stalker_ends_the_auto_walk_once() {
     assert!(auto_walks(&app), "the player knows of this one");
 }
 
-/// With nowhere picked, in a camp, or on a horse, it says why it doesn't go.
+/// With nowhere picked, in a camp, or with a caravan, it says why it doesn't go.
 #[test]
 fn the_auto_walk_says_why_it_does_not_set_out() {
     let (mut app, home, _) = on_the_falls_road(20);
@@ -2071,6 +2071,6 @@ fn the_auto_walk_says_why_it_does_not_set_out() {
     };
     assert!(said(&mut app).contains("Tap a point"));
     app.world_mut().resource_mut::<SelectedPlace>().0 = Some(home);
-    app.world_mut().resource_mut::<GameWorld>().0.travel_mode = varif_core::TravelMode::Horse;
+    app.world_mut().resource_mut::<GameWorld>().0.travel_mode = varif_core::TravelMode::Caravan;
     assert!(said(&mut app).contains(&CommandError::NotOnFoot.to_string()));
 }

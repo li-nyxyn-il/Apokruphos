@@ -935,6 +935,17 @@ pub enum Event {
         count: u32,
         left: u32,
     },
+    /// A wild animal ate from the player's hand, and will follow after `left`
+    /// more such meals.
+    AteFromHand {
+        mob: MobId,
+        left: u32,
+    },
+    /// A wild animal is the party's now, under this name.
+    Tamed {
+        mob: MobId,
+        name: String,
+    },
     /// A carcass spoiled and is gone.
     CarcassSpoiled {
         carcass: u32,

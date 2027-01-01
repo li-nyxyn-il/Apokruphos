@@ -10,6 +10,7 @@ use super::{
     plan_side, ActorKey, AiProfile, Archetype, Cell, CombatEvent, Combatant, DamageKind, Fight,
     FightGrid, Outcome, PlanError, RangeBand, Side, Weapon, DEFAULT_MORALE, FOES,
 };
+use crate::mob::{mob, MobId};
 
 /// A fight that has not ended after this many rounds counts as unfinished.
 pub const SIM_ROUND_CAP: u32 = 200;
@@ -28,7 +29,7 @@ pub const SIM_ARCHETYPES: [Archetype; 8] = [
     Archetype::Anchor,
 ];
 
-/// PLACEHOLDER: everyone in the sim fights with the common sword of
+/// PLACEHOLDER: everyone in the sim but a pack of wolves fights with the common sword of
 /// `data/trade.ron`, so only the archetypes differ.
 const SIM_SWORD: Weapon = Weapon {
     min: 10,
@@ -93,14 +94,17 @@ impl SimTally {
     }
 }
 
-/// A sim fight: three party brawlers against three foes of `archetype`,
-/// across a 12 by 12 field whose left and right columns are ways out.
+/// A sim fight: three party brawlers against three foes of `archetype`, or four
+/// wolves, across a 12 by 12 field whose left and right columns are ways out.
 pub fn sim_fight(archetype: Archetype, seed: u64) -> Fight {
     let mut grid = FightGrid::open(12, 12);
     for y in 0..12 {
         grid.exits.insert(Cell::new(0, y));
         grid.exits.insert(Cell::new(11, y));
     }
+    // A pack fights to the end while its leader stands, so it is weighed with
+    // wolves' own teeth, and four of them.
+    let wolf = mob(&MobId::new("wolf")).filter(|_| archetype == Archetype::PackHunter);
     let mut fighters = Vec::new();
     for i in 0..3 {
         fighters.push(sword(
@@ -108,11 +112,15 @@ pub fn sim_fight(archetype: Archetype, seed: u64) -> Fight {
             Side::PARTY,
             Cell::new(2, 3 + 3 * i as i32),
         ));
-        fighters.push(sword(
-            ActorKey(11 + i),
-            FOES,
-            Cell::new(9, 3 + 3 * i as i32),
-        ));
+        let (key, cell) = (ActorKey(11 + i), Cell::new(9, 3 + 3 * i as i32));
+        fighters.push(match wolf {
+            Some(wolf) => Combatant::from_mob(key, FOES, cell, wolf),
+            None => sword(key, FOES, cell),
+        });
+    }
+    let fourth = (ActorKey(14), Cell::new(10, 5));
+    if let Some(wolf) = wolf {
+        fighters.push(Combatant::from_mob(fourth.0, FOES, fourth.1, wolf));
     }
     let mut fight = Fight::new(0, seed, grid, fighters);
     for f in fight.fighters.values().filter(|f| f.side == FOES) {
@@ -120,6 +128,12 @@ pub fn sim_fight(archetype: Archetype, seed: u64) -> Fight {
             .ai
             .profiles
             .insert(f.key, AiProfile::new(archetype, DEFAULT_MORALE, f.cell));
+    }
+    if archetype == Archetype::PackHunter {
+        let mut pack = fight.ai.profiles.values_mut();
+        pack.next()
+            .into_iter()
+            .for_each(|first| first.leader = true);
     }
     fight
 }

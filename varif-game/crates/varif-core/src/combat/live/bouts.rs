@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::combat::{AiProfile, Archetype, FightGrid, Outcome, FOES};
+use crate::mob::{mob, MobId};
 use crate::space::WorldCell;
 use crate::trade::trade_book;
 
@@ -39,6 +40,8 @@ impl Footing for Open {
 }
 
 /// One side of a bout: how many, with which of [`ARMS`], and how they fight.
+/// Or a group of the species `arm` names, with its own teeth, that the first
+/// of them leads.
 /// The party's own people never lose heart.
 #[derive(Clone, Copy, Debug)]
 pub struct Band {
@@ -71,9 +74,14 @@ pub fn bout(party: Band, foes: Band, seed: u64) -> Option<Side> {
     for (side, band, x, first) in ends {
         let good = trade_book().good(band.arm);
         let weapon = good.and_then(|good| good.item.weapon());
+        let beast = mob(&MobId::new(band.arm));
         for n in 0..band.many {
             let key = ActorKey(first + 1 + u64::from(n));
-            let mut fighter = Combatant::new(key, side, Cell::new(0, 0));
+            let here = Cell::new(0, 0);
+            let mut fighter = match beast {
+                Some(def) => Combatant::from_mob(key, side, here, def),
+                None => Combatant::new(key, side, here),
+            };
             if let Some(weapon) = weapon {
                 fighter.weapon = weapon;
                 kinds.insert(key, band.arm.to_string());
@@ -81,7 +89,8 @@ pub fn bout(party: Band, foes: Band, seed: u64) -> Option<Side> {
             let faces = Way::EAST.turned(if side == Side::PARTY { 0 } else { 4 });
             let spot = Spot::middle(WorldCell::new(x, ABREAST * n as i32));
             at.insert(key, (spot, faces));
-            let profile = AiProfile::new(band.archetype, band.morale, fighter.cell);
+            let mut profile = AiProfile::new(band.archetype, band.morale, fighter.cell);
+            profile.leader = beast.is_some() && n == 0;
             profiles.insert(key, profile);
             fighters.push(fighter);
         }

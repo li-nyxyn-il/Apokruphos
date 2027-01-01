@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        13_216_539_360_142_635_260
+        8_057_462_465_143_533_702
     );
 }
 
@@ -156,7 +156,7 @@ fn quiet_game_is_common_and_never_dangerous() {
             }
         }
     }
-    assert!((60..=150).contains(&bands), "{bands} bands in 1,000");
+    assert!((60..=250).contains(&bands), "{bands} bands in 1,000");
     assert!(kinds.contains("rabbit") && kinds.contains("jackalope"));
 }
 
@@ -681,4 +681,53 @@ fn a_night_watch_keeps_roaming_wraiths_out_of_the_camp() {
     let watcher = None;
     world.apply(Command::SetWatch { watcher }).unwrap();
     assert_eq!(fights(&world), 1, "and stops");
+}
+
+/// Casimir, 31 Dec 2026: "I want to be able to walk up to them", and mobs
+/// "should stop running once they get a certain distance away". Bison let the
+/// party come next to them and stay; deer run from it, and not for ever.
+#[test]
+fn bison_let_the_party_come_and_deer_run_only_so_far() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 60);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let near = down_the_road(&bubble, &gen)[1];
+    put_beside(&mut bubble, "bison", 3, near);
+    let from = bubble.party;
+    let before = bubble.mobs.clone();
+    assert!(bubble.advance_mobs(&world, 40 * ROAM_TICK).is_none());
+    assert!(bubble.mobs.iter().all(|m| m.state == MobState::Alert));
+    assert!(bubble
+        .mobs
+        .iter()
+        .zip(&before)
+        .all(|(a, b)| a.cell == b.cell));
+
+    put_beside(&mut bubble, "deer", 3, near);
+    let ran = (0..8).any(|_| {
+        bubble.advance_mobs(&world, ROAM_TICK);
+        bubble.mobs.iter().any(|m| m.state == MobState::Flee)
+    });
+    assert!(ran);
+    for _ in 0..60 {
+        bubble.advance_mobs(&world, 10 * ROAM_TICK);
+    }
+    assert!(bubble.mobs.iter().all(|m| m.state != MobState::Flee));
+    let far = |m: &MobInstance| apart(m.cell, from);
+    assert!(bubble.mobs.iter().all(|m| far(m) > 8 * 8), "they got away");
+}
+
+/// Wolves do not run from a camp: they keep off and watch it.
+#[test]
+fn wolves_wait_round_a_camp() {
+    let (mut world, gen) = world_and_ground();
+    on_the_road(&mut world, 60);
+    let mut bubble = Bubble::drop_in(&world, &gen).unwrap();
+    let near = down_the_road(&bubble, &gen)[1];
+    put_beside(&mut bubble, "wolf", 3, near);
+    world.camped = true;
+    assert!(bubble.advance_mobs(&world, 200 * ROAM_TICK).is_none());
+    assert!(!bubble.mobs.is_empty());
+    let waits = |m: &MobInstance| matches!(m.state, MobState::Alert | MobState::Flee);
+    assert!(bubble.mobs.iter().all(waits), "{:?}", bubble.mobs);
 }

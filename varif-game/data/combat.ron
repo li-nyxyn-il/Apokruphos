@@ -68,10 +68,11 @@
     hold_ticks: 10,
     // Cells. How far those who run must be before you can let them go; how
     // far everyone after you must fall behind before you are away; and how
-    // far those who run go before they stop to look back.
+    // far those who run go before they stop to look back. They run again when
+    // you come nearer than let_go_at.
     let_go_at: 15,
     lost_at: 25,
-    run_for: 70,
+    run_for: 22,
     // Cells at which an animal that has not seen you notices you, and the
     // seconds it stays unaware at most.
     noticed_at: 3,

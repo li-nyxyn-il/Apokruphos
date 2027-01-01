@@ -431,7 +431,7 @@ impl World {
         let taken: Vec<String> = self
             .animals
             .iter()
-            .filter(|a| a.owner == person && a.mob.as_str() == HORSE && !a.condition.dead)
+            .filter(|a| a.owner == person && a.is_mount())
             .filter(|a| Some(&a.name) != ridden.as_ref())
             .map(|a| a.name.clone())
             .collect();

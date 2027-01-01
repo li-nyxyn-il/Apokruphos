@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::character::fewest_coins;
 use crate::provisions::Portion;
 use crate::trade::Good;
-use crate::{HORSE, OX};
+use crate::OX;
 
 /// One line of what the party's packs hold ([`World::party_pack`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +222,7 @@ impl World {
     /// Lets the party's living animal called `name` go for good.
     fn turn_loose(&mut self, name: &str) -> Option<Vec<Event>> {
         let mut ours = self
-            .party_animals(HORSE)
+            .party_mounts()
             .chain(self.party_animals(OX))
             .filter(|animal| animal.name == name);
         let animal = ours.next()?.clone();

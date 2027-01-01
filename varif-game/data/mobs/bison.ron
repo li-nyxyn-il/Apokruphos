@@ -15,8 +15,13 @@ MobDef(
     damage_kind: Blunt,
     armour: 2,
     combat_speed: 16,
+    walk: 8,
     morale: 50,
     size: 2,
+    ridden: true,
+    // Casimir, 31 Dec 2026: whoever is good enough with animals can tame one
+    // and ride it.
+    taming: Some((rank: 2, meals: 3)),
     hostile: false,
     spoil_hours: 72,
     meat: 40,

@@ -76,7 +76,8 @@ pub struct Wagon {
 /// What the party lacks to travel some way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missing {
-    /// Riding needs a horse for everyone.
+    /// Riding needs a horse, or another animal that can be ridden, for
+    /// everyone.
     Horses { have: u32, need: u32 },
     /// A caravan of one's own needs a wagon here and two oxen.
     Caravan { wagon: bool, oxen: u32 },
@@ -129,6 +130,15 @@ impl World {
         })
     }
 
+    /// The party's living animals that can be ridden: horses, and what it has
+    /// tamed ([`crate::taming`]).
+    pub fn party_mounts(&self) -> impl Iterator<Item = &Animal> {
+        self.animals.iter().filter(|animal| {
+            let owner = self.people.get(animal.owner.index());
+            animal.is_mount() && owner.is_some_and(|p| p.in_party)
+        })
+    }
+
     /// Which side of the cliff the party is on, in a town that has one.
     pub fn cliff_side(&self) -> Option<CliffSide> {
         let grid = self.place(self.party_at)?.grid.as_ref()?;
@@ -158,7 +168,7 @@ impl World {
         if side(from) == side(to) {
             return Ok(Vec::new());
         }
-        let animals = self.party_animals(HORSE).chain(self.party_animals(OX));
+        let animals = self.party_mounts().chain(self.party_animals(OX));
         if animals.count() > 0 || self.wagons.iter().any(|wagon| wagon.stands.is_none()) {
             return Err(CommandError::CliffStopsAnimals);
         }
@@ -213,7 +223,7 @@ impl World {
         match mode {
             TravelMode::OnFoot => None,
             TravelMode::Horse => {
-                let have = self.party_animals(HORSE).count() as u32;
+                let have = self.party_mounts().count() as u32;
                 let need = self.company().people;
                 (have < need).then_some(Missing::Horses { have, need })
             }
@@ -237,7 +247,7 @@ impl World {
             let with_wagons = self.wagons_driven().saturating_mul(PEOPLE_PER_WAGON);
             people = people.min(PEOPLE_ON_FOOT.saturating_add(with_wagons));
         }
-        let horses = self.party_animals(HORSE).count() as u32;
+        let horses = self.party_mounts().count() as u32;
         let wagon = match self.ride {
             Some(ride) => ride.fares.saturating_mul(crate::caravan::FARE_LOAD),
             None if self.travel_mode == TravelMode::Caravan => {
@@ -328,9 +338,7 @@ impl World {
     /// Gives a spare horse of another member's to each member without one.
     fn share_horses(&mut self) {
         let rides = |world: &World, id: PersonId| -> Vec<usize> {
-            let theirs = |animal: &Animal| {
-                animal.owner == id && animal.mob.as_str() == HORSE && !animal.condition.dead
-            };
+            let theirs = |animal: &Animal| animal.owner == id && animal.is_mount();
             let animals = world.animals.iter().enumerate();
             animals.filter(|(_, a)| theirs(a)).map(|(i, _)| i).collect()
         };

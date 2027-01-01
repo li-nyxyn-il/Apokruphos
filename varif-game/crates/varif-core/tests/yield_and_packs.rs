@@ -406,21 +406,22 @@ fn when_the_leader_falls_the_rest_are_shaken() {
 
 // ---- packs ------------------------------------------------------------------------
 
-fn pack(hurt: bool) -> Fight {
-    let mut wolf = fighter(B, 1, 7, 2);
-    if hurt {
+/// Three wolves against one, of whom `down` have fallen; every one still up
+/// is badly hurt.
+fn pack(down: &[ActorKey]) -> Fight {
+    let wolf = |key, y| {
+        let mut wolf = fighter(key, 1, 7, y);
         wolf.health = 10;
-    }
+        if down.contains(&key) {
+            (wolf.health, wolf.standing) = (0, Standing::Downed);
+        }
+        wolf
+    };
     let mut f = Fight::new(
         0,
         1,
         field(),
-        [
-            fighter(A, 0, 2, 2),
-            wolf,
-            fighter(C, 1, 7, 4),
-            fighter(D, 1, 7, 6),
-        ],
+        [fighter(A, 0, 2, 2), wolf(B, 2), wolf(C, 4), wolf(D, 6)],
     );
     for k in [B, C, D] {
         profile(&mut f, k, Archetype::PackHunter, 80);
@@ -428,12 +429,20 @@ fn pack(hurt: bool) -> Fight {
     f
 }
 
+/// Casimir, 31 Dec 2026: "Wolves should not run away unless you kill their
+/// alpha or over half their pack."
 #[test]
-fn a_pack_breaks_as_one() {
-    let healthy = plan_side(&pack(false), Side(1));
-    assert!(healthy.broke.is_empty());
-    let planned = plan_side(&pack(true), Side(1));
-    assert_eq!(planned.broke.len(), 3, "{:?}", planned.broke);
+fn a_pack_breaks_as_one_when_its_leader_or_most_of_it_is_down() {
+    let broke = |f: &Fight| plan_side(f, Side(1)).broke.len();
+    assert_eq!(broke(&pack(&[])), 0, "hurt, and it holds");
+    assert_eq!(broke(&pack(&[C])), 0, "one of three is down");
+    assert_eq!(broke(&pack(&[C, D])), 1, "two of three are");
+    let mut led = pack(&[C]);
+    led.ai.profiles.get_mut(&B).unwrap().leader = true;
+    assert_eq!(broke(&led), 0, "another than the leader is down");
+    let mut led = pack(&[C]);
+    led.ai.profiles.get_mut(&C).unwrap().leader = true;
+    assert_eq!(broke(&led), 2, "the leader is");
 }
 
 #[test]

@@ -224,10 +224,11 @@ pub struct ArchetypeDef {
     /// An animal never yields (Decided, 8 Dec 2026).
     #[serde(default, skip_serializing_if = "is_false")]
     pub animal: bool,
-    /// Breaks as one with the other pack fighters on its side.
+    /// Holds with the other pack fighters on its side until their leader or
+    /// more than half of them are down, then breaks as one with them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub pack: bool,
-    /// Breaks at once when its side is outnumbered.
+    /// Breaks at once when its side is outnumbered, unless a pack holds it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub breaks_outnumbered: bool,
     /// Holds at Far from its target until every pack fighter on its side
