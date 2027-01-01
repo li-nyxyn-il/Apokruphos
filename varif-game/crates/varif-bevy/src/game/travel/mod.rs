@@ -1004,6 +1004,7 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::BandLeaves(_)
             | Event::Gathered { .. }
             | Event::FlasksFilled { .. }
+            | Event::LeaguestoneRead { .. }
             | Event::Harvested { .. }
     )
     .then(|| varif_core::text::event_line(world, event))

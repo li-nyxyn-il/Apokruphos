@@ -52,6 +52,9 @@ pub(super) fn road_line(world: &World, event: &Event) -> String {
             what,
             count,
         } => format!("You gather {} of {what}.", supply.counted(*count)),
+        Event::LeaguestoneRead { stone, readings } => {
+            crate::leaguestones::reading_words(world, stone, readings)
+        }
         Event::FlasksFilled { count, rain } => {
             let flasks = Supply::Water.counted(*count);
             let how = if *rain { "with rain" } else { "with water" };

@@ -409,6 +409,7 @@ fn build_world(
         cleared: Default::default(),
         map_positions: BTreeMap::new(),
         road_biomes: BTreeMap::new(),
+        stone_cells: Vec::new(),
         field_biomes: None,
         next_carcass_id: 0,
         animals: Vec::new(),

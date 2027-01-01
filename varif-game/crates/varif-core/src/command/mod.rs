@@ -539,6 +539,10 @@ pub enum Command {
     FillFlasks,
     /// Fill the party's flasks with the rain that falls on it in the wild.
     CatchRain,
+    /// Read what is carved on the leaguestone with this key
+    /// ([`crate::leaguestones`]). The world has no ground, so it takes the
+    /// front end's word that the party stands by it.
+    ReadLeaguestone { key: String },
     /// Cut the meat from this carcass, as much as the party can carry. A
     /// front end goes by [`crate::Bubble::harvest`].
     Harvest { carcass: u32 },

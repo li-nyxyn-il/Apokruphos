@@ -351,11 +351,12 @@ impl World {
     /// Whether the party stands at a leaguestone, within
     /// [`LEAGUESTONE_REACH`].
     pub fn at_leaguestone(&self) -> bool {
-        self.journey.is_some_and(|journey| {
+        let by_the_road = self.journey.is_some_and(|journey| {
             self.leaguestones_along(journey).any(|at| {
                 at <= journey.walked + LEAGUESTONE_REACH && journey.walked <= at + LEAGUESTONE_REACH
             })
-        })
+        });
+        by_the_road || self.near_a_stone()
     }
 
     /// Whether wraiths keep out of the camp: it lies at a leaguestone, or
