@@ -32,7 +32,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
-use varif_core::combat::live::{Doing, CELL};
+use varif_core::combat::live::{Body, Doing, Live as LiveFight, CELL};
 use varif_core::combat::ActiveFight;
 use varif_core::combat::{ActorKey, Combatant, Side, Standing};
 use varif_core::{mob, Material, MobId, Season, World as VarifWorld, WorldCell, HORSE};
@@ -655,23 +655,9 @@ pub(crate) fn draw_the_fight(
         // Each to their own hand.
         let hand = if key.0.is_multiple_of(2) { 1.0 } else { -1.0 };
         feet += rotation * Vec3::X * slip * SLIP * hand;
-        match fighter.standing {
-            Standing::Up if body.is_floored() => {
-                rotation *= Quat::from_rotation_z(FRAC_PI_2 * hand);
-                feet.y += 0.35;
-            }
-            Standing::Up if live.grip.is_some_and(|grip| grip.of == *key) => {
-                let time = (live.tick % 1000) as f32 + share;
-                rotation *= Quat::from_rotation_z(STRUGGLE * (time * 0.7).sin());
-                rotation *= Quat::from_rotation_x(STRUGGLE * (time * 0.45).cos());
-            }
-            Standing::Up => {}
-            Standing::Yielded => feet.y -= SEAT_DROP,
-            Standing::Downed | Standing::Fled => {
-                rotation *= Quat::from_rotation_z(FRAC_PI_2 * hand);
-                feet.y += 0.35;
-            }
-        }
+        let (lean, lift) = stance(fighter, body, live, *key, hand, share);
+        rotation *= lean;
+        feet.y += lift;
         // A blow rocks them back on their heels.
         let knocked = knock(marks, *key);
         if fighter.is_up() && knocked > 0.0 {
@@ -872,5 +858,30 @@ pub(crate) fn draw_the_fight(
             SurfaceObjectId(SURFACE_ID_PARTY),
             ArrowShape,
         ));
+    }
+}
+
+/// How someone stands in a fight: the turn to their pose, and how far above
+/// (or below) their feet they are, lying on `hand`'s side when down.
+fn stance(
+    fighter: &Combatant,
+    body: &Body,
+    live: &LiveFight,
+    key: ActorKey,
+    hand: f32,
+    share: f32,
+) -> (Quat, f32) {
+    let lying = (Quat::from_rotation_z(FRAC_PI_2 * hand), 0.35);
+    match fighter.standing {
+        Standing::Up if body.is_floored() => lying,
+        Standing::Up if live.grip.is_some_and(|grip| grip.of == key) => {
+            let time = (live.tick % 1000) as f32 + share;
+            let sway = Quat::from_rotation_z(STRUGGLE * (time * 0.7).sin())
+                * Quat::from_rotation_x(STRUGGLE * (time * 0.45).cos());
+            (sway, 0.0)
+        }
+        Standing::Up => (Quat::IDENTITY, 0.0),
+        Standing::Yielded => (Quat::IDENTITY, -SEAT_DROP),
+        Standing::Downed | Standing::Fled => lying,
     }
 }
