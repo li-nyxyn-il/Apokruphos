@@ -828,7 +828,7 @@ fn the_company_goes_with_the_party_on_foot_on_horses_and_in_wagons() {
         };
         let train = train.iter(world).copied().collect();
         (
-            count(|t| matches!(t, Train::Horse(_)), &train),
+            count(|t| matches!(t, Train::Horse(..)), &train),
             count(|t| matches!(t, Train::Ox(_)), &train),
             count(|t| matches!(t, Train::Wagon(_)), &train),
         )
@@ -869,6 +869,79 @@ fn the_company_goes_with_the_party_on_foot_on_horses_and_in_wagons() {
     assert!(!places.player_rides);
     let there = company(&mut app).len();
     assert_eq!((there, train(&mut app)), (8, (0, 2, 1)));
+}
+
+/// The company does as it likes round a party that stands: everyone goes
+/// somewhere, and nobody is lost. In a camp they go to their seats, and get
+/// up from them again.
+#[test]
+fn the_company_wanders_while_the_party_stands_and_in_camp() {
+    use super::townsfolk::{Townsperson, Walker};
+    use crate::game::testing::first_leg;
+    use crate::game::GameWorld;
+    use crate::InsertWorld;
+    use bevy::platform::collections::HashMap;
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+    use varif_core::{plan_camp, Command, GameMinutes};
+
+    let mut world = first_leg();
+    let donold = world.person_by_key("donold").unwrap();
+    while world.party_ids().len() < 5 {
+        let mut friend = world.person(donold).unwrap().clone();
+        friend.key = format!("friend{}", world.people.len());
+        world.people.push(friend);
+    }
+    let to = world.find_place("falls").unwrap();
+    for road in &mut world.roads {
+        road.encounter_chance = 0;
+    }
+    let time = GameMinutes::from_hours(2);
+    world.apply(Command::Travel { to, time }).unwrap();
+    let mut app = view3d_app(1920, 1080);
+    app.insert_world(world);
+    stream_in(&mut app);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        200,
+    )));
+    // Lets a minute pass. How far each was from the player at the most, how
+    // far each walked in all, and for how many frames each sat.
+    let minute = |app: &mut App| {
+        let mut all: HashMap<_, (f32, f32, u32)> = HashMap::default();
+        let mut last: HashMap<_, Vec3> = HashMap::default();
+        for _ in 0..300 {
+            app.update();
+            let party = one::<super::party_model::PartyModel, Transform>(app).translation;
+            let world = app.world_mut();
+            let mut models = world.query::<(&Townsperson, &Walker, &Transform)>();
+            for (who, walker, at) in models.iter(world) {
+                let seen = all.entry(who.0).or_default();
+                seen.0 = seen.0.max(at.translation.distance(party));
+                let before = last.insert(who.0, at.translation);
+                let step = before.map_or(0.0, |before| at.translation.distance(before));
+                assert!(step < 2.5, "nobody jumps: {step}");
+                seen.1 += step;
+                seen.2 += u32::from(walker.sits.is_some());
+            }
+        }
+        all.into_values().collect::<Vec<_>>()
+    };
+    let on_the_road = minute(&mut app);
+    assert_eq!(on_the_road.len(), 4);
+    for (far, walked, sat) in on_the_road {
+        assert!(far < 45.0 && walked > 3.0 && sat == 0, "{far} {walked}");
+    }
+
+    let gen = super::ground::tests::slice_ground();
+    let mut game = app.world_mut().resource_mut::<GameWorld>();
+    let layout = plan_camp(&game.0, &gen, None).expect("room for a camp");
+    (game.0.camped, game.0.camp) = (true, Some(layout));
+    minute(&mut app);
+    let in_camp = [minute(&mut app), minute(&mut app)].concat();
+    assert_eq!(in_camp.len(), 8);
+    let sat = in_camp.iter().filter(|(.., sat)| *sat > 0).count();
+    let stood = in_camp.iter().filter(|(.., sat)| *sat < 300).count();
+    assert!(sat > 2 && stood > 2, "{in_camp:?}");
 }
 
 /// Everyone living in the bubble has one model, where the core has them.

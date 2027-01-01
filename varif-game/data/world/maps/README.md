@@ -9,9 +9,9 @@ exported maps go into GitHub. Do not commit `.blend` files.
 | File | What it is |
 |---|---|
 | `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. The stretch from the falls to Atzhaim has a finer pass over it (29 Dec 2026, below), and the mountains between them were reshaped on 31 Dec 2026. |
-| `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map v2 (30 Dec 2026) on the same grid, with all 12 regional biomes. Casimir's painted biome map replaces it. |
-| `biome_table.ron` | The 12 biomes and their map colours. |
-| `scatter.ron` | What grows on each biome. |
+| `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map v2 (30 Dec 2026) on the same grid, with all 12 regional biomes, and the Yhlgrym valley laid over it. Casimir's painted biome map replaces it. |
+| `biome_table.ron` | The 13 biomes and their map colours. |
+| `scatter.ron` | What grows on each biome, and in what groves and drifts. |
 | `landforms.ron` | Gorges and buttes, too fine for a height map whose pixel is 372 m. The game lays them over whatever `height.png` holds (`varif_core::landforms`). Optional. |
 | `streams.bin` | Where rain runs off the ground above: streams, side rivers and ponds. Made by `survey-water`, never by hand. Optional: without it the world has only the rivers and lakes of `water.ron`. |
 
@@ -136,6 +136,12 @@ Vin and Vonelhyl and the Ptormyk valley, and the Aphlora/Maphlia line is
 approximate. When the painted map arrives, copy it to `biome.png`, keep
 `biome.ron` on the same grid as the height map, and drop the TEMPORARY
 note.
+
+The Yhlgrym valley (31 Dec 2026) is a thirteenth biome of its own, a small green
+oasis between two deserts. `varif-art/tools/world_map/valley_biome.py` paints it
+into `biome.png` from the height map: the low ground joined to Yhlgrym. Run it
+again after a new `height.png` or biome map. It leaves the mountain belt's
+pixels alone, because that biome also shapes the ground.
 
 ## Placeholder command
 

@@ -104,6 +104,9 @@ pub(in crate::combat) fn breaks(
     if def.timid {
         return true;
     }
+    if let Some(scattered) = pack_scattered(fight, memory, me) {
+        return scattered;
+    }
     if def.break_below_health > 0 && below(me, def.break_below_health) {
         return true;
     }
@@ -126,6 +129,22 @@ pub(in crate::combat) fn breaks(
             ai_draw(fight, me.key, D_MORALE),
             chance.clamp(0, 100) as u32,
         )
+}
+
+/// Whether the pack `me` hunts with has lost the heart to go on: its leader
+/// is down, or more than half of it is (Casimir, 31 Dec 2026: "Wolves should
+/// not run away unless you kill their alpha or over half their pack"). Until
+/// then nothing makes one of them run. `None` for one that hunts alone.
+fn pack_scattered(fight: &Fight, memory: &AiMemory, me: &Combatant) -> Option<bool> {
+    let hunts = |f: &&Combatant| f.side == me.side && memory.def_of(f).pack;
+    let pack: Vec<&Combatant> = fight.fighters.values().filter(hunts).collect();
+    if pack.len() < 2 || !pack.iter().any(|f| f.key == me.key) {
+        return None;
+    }
+    let leads = |f: &Combatant| memory.profiles.get(&f.key).is_some_and(|p| p.leader);
+    let led_no_more = pack.iter().any(|f| leads(f) && !f.is_up());
+    let down = pack.iter().filter(|f| !f.is_up()).count();
+    Some(led_no_more || 2 * down > pack.len())
 }
 
 /// Plans every fighter of `side` on their feet, from the fight as it stands

@@ -6,7 +6,9 @@ use super::super::live::{
 };
 use super::*;
 use crate::arms::HANDS;
+use crate::character::EquipSlot;
 use crate::trade::trade_book;
+use crate::Command;
 
 /// Where the party's people stay near the player from the start of a fight,
 /// and where foes count as standing on the ground of it. In cells.
@@ -43,6 +45,15 @@ impl World {
     /// or not.
     pub fn fights_live(&self) -> bool {
         self.fight.as_ref().is_some_and(|a| a.live.is_some())
+    }
+
+    /// Whether a fight in real time is on and nobody has won it.
+    pub fn fight_goes_on_live(&self) -> bool {
+        self.fights_live()
+            && self
+                .fight
+                .as_ref()
+                .is_some_and(|active| active.fight.outcome.is_none())
     }
 
     /// Puts the fight that has just begun on the ground where the party
@@ -115,12 +126,7 @@ impl World {
         let kinds = active
             .people
             .iter()
-            .filter_map(|(&key, &id)| {
-                let sheet = self.person(id)?.sheet.as_ref()?;
-                let mut held = HANDS.iter().filter_map(|hand| sheet.in_slot(*hand));
-                let held = held.find(|item| item.weapon().is_some())?;
-                Some((key, trade_book().good_of(held)?.arm.clone()?))
-            })
+            .filter_map(|(&key, &id)| Some((key, self.arm_of(id)?)))
             .collect();
         let player = player.and_then(|id| {
             let mut people = active.people.iter();
@@ -144,6 +150,106 @@ impl World {
         active.party_stood = Some(here);
         active.live = Some(live);
         true
+    }
+
+    /// The kind of the weapon in `id`'s hands ([`crate::trade::Good::arm`]),
+    /// if it is known.
+    fn arm_of(&self, id: PersonId) -> Option<String> {
+        let held = self.person(id)?.sheet.as_ref()?.held_weapon()?;
+        trade_book().good_of(held)?.arm.clone()
+    }
+
+    /// `command` puts something in the hands of one of the party, or takes it
+    /// out, in the middle of a fight in real time. If they are in the fight
+    /// they go on with what they hold then ([`Live::rearm`]).
+    pub(crate) fn change_hands(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        let (slot, who) = match &command {
+            Command::Equip { slot, who, .. } | Command::Unequip { slot, who } => (*slot, *who),
+            _ => return Err(CommandError::InFight),
+        };
+        if !HANDS.contains(&slot) {
+            return Err(CommandError::NotInAFight);
+        }
+        // What is left of a weapon goes with it.
+        let active = self.fight.take().ok_or(CommandError::NoFight)?;
+        self.wear_weapons(&active);
+        self.fight = Some(active);
+        let who = who.or(self.player_id());
+        let sheet = |world: &World| {
+            let person = world.person(who?)?;
+            let key = ActorKey::person(&person.key);
+            let sheet = person.sheet.as_ref()?;
+            Some(Combatant::from_sheet(
+                key,
+                Side::PARTY,
+                Cell::new(0, 0),
+                sheet,
+            ))
+        };
+        let before = sheet(self);
+        let events = match command {
+            Command::Equip { item, slot, who } => self.equip(item, slot, who)?,
+            Command::Unequip { slot, who } => self.unequip(slot, who)?,
+            _ => Vec::new(),
+        };
+        let (Some(before), Some(now)) = (before, sheet(self)) else {
+            return Ok(events);
+        };
+        let arm = who.and_then(|id| self.arm_of(id));
+        if let Some(active) = self.fight.as_mut() {
+            if let Some(fighter) = active.fight.fighters.get_mut(&now.key) {
+                fighter.change_hands(&before, &now);
+                if let Some(live) = active.live.as_mut() {
+                    live.rearm(&active.fight, now.key, arm.as_deref());
+                }
+            }
+        }
+        Ok(events)
+    }
+
+    /// What puts the next weapon of the party's in the hands of `who`, or of
+    /// the player: of those in their hands and in everyone's packs, by name,
+    /// the one after what they hold.
+    pub fn next_weapon(&self, who: Option<PersonId>) -> Result<Vec<Command>, CommandError> {
+        let id = who.or(self.player_id());
+        let person = id.and_then(|id| self.person(id));
+        let sheet = person.and_then(|person| person.sheet.as_ref());
+        let sheet = sheet.ok_or(CommandError::NoPlayer)?;
+        let now = sheet.held_weapon().map(|item| item.name.as_str());
+        let packs = self.party().filter_map(|person| person.sheet.as_ref());
+        let others: BTreeMap<&str, EquipSlot> = packs
+            .flat_map(|sheet| &sheet.inventory)
+            .filter(|item| item.weapon().is_some() && Some(item.name.as_str()) != now)
+            .filter_map(|item| Some((item.name.as_str(), item.slot?)))
+            .filter(|(_, slot)| HANDS.contains(slot))
+            .collect();
+        let after = others.iter().find(|(name, _)| Some(**name) > now);
+        let next = after.or(others.iter().next());
+        let (item, slot) = next.ok_or(CommandError::NoOtherWeapon)?;
+        Ok(self.take_in_hand(item, *slot, who))
+    }
+
+    /// What has `who`, or the player, fight with the weapon called `item`
+    /// from the party's packs: whatever else is in that hand is put away, and
+    /// a weapon in the other, which would be used instead.
+    pub fn take_in_hand(&self, item: &str, slot: EquipSlot, who: Option<PersonId>) -> Vec<Command> {
+        let person = who.or(self.player_id()).and_then(|id| self.person(id));
+        let sheet = person.and_then(|person| person.sheet.as_ref());
+        let in_the_way = |hand: &EquipSlot| {
+            let held = sheet.and_then(|sheet| sheet.in_slot(*hand));
+            held.is_some_and(|held| *hand == slot || held.weapon().is_some())
+        };
+        let mut commands: Vec<Command> = HANDS
+            .into_iter()
+            .filter(in_the_way)
+            .map(|slot| Command::Unequip { slot, who })
+            .collect();
+        commands.push(Command::Equip {
+            item: item.to_string(),
+            slot,
+            who,
+        });
+        commands
     }
 
     /// Plays the fight in real time on by one tick for each of `hands`, what

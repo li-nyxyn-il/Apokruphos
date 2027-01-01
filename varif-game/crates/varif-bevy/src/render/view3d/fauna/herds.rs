@@ -3,8 +3,9 @@
 //!
 //! - **What they do.** The core says where the herd is and where each animal
 //!   has its place in it. Here each feeds there, takes a few steps now and
-//!   then, and runs when the party comes near: first the ones by it, then more
-//!   as the fright spreads. When the party has gone they walk back.
+//!   then. Shy kinds run when the party comes near: first the ones by it, then
+//!   more as the fright spreads. When the party has gone they walk back. Calm
+//!   ones, bison and the like, only look up, unless there has just been a fight.
 //! - **How they are drawn.** The nearest ([`FULL_WITHIN`]) are posed one by one
 //!   and drawn as one mesh. The rest are a few faces each, one mesh a herd,
 //!   made anew now and then. Far off fewer are drawn, larger, so that a herd
@@ -21,15 +22,17 @@ use bevy::light::NotShadowCaster;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::herds::EIGHTHS;
+use varif_core::mob::Temperament;
 use varif_core::roam::can_stand;
-use varif_core::{herds_near, mob, ChunkCoord, Herd, MobDef, Season};
+use varif_core::taming::Wild;
+use varif_core::{herds_near, mob, ChunkCoord, Herd, MobDef, MobId, Season, WorldCell};
 
 use super::shapes::{shape_of, Drove, Pose, Shape};
-use super::{cell_at, chance, heading_of, in_scene, place_of, way_of, Living, Stage};
+use super::{cell_at, chance, heading_of, in_scene, middle_of, place_of, way_of, Living, Stage};
 use crate::game::GameWorld;
 use crate::render::palette::Palette;
 use crate::render::view3d::far::FarTerrain;
-use crate::render::view3d::ground::{Ground, TerrainStream};
+use crate::render::view3d::ground::{Ground, TerrainStream, ViewFocus};
 use crate::render::view3d::params::{GroundView, ViewHolders};
 use crate::render::view3d::party_model::facing_rotation;
 use crate::render::view3d::surface::{SURFACE_ID_GROUND, SURFACE_ID_OBJECT_BASE};
@@ -73,6 +76,11 @@ const WALK: f32 = 0.9;
 /// brought there by the clock and did not walk.
 const JUMP: f64 = 12.0;
 
+/// How near a calm animal lets the party come before it looks up, in metres,
+/// and for how many seconds it runs like the others once there has been a fight.
+const LOOKS_UP: f32 = 7.0;
+const SPOOKED_SECONDS: f32 = 25.0;
+
 /// How far round a fight no herd animal is drawn, in metres.
 const FIGHT_CLEAR: f32 = 45.0;
 
@@ -97,6 +105,8 @@ struct Animal {
     read_at: DVec2,
     /// It stands where no animal can.
     lost: bool,
+    /// The party has tamed it, and it walks with them.
+    gone: bool,
 }
 
 /// A herd that is drawn.
@@ -106,11 +116,34 @@ struct Drawn {
     animals: Vec<Animal>,
     /// 1 when one of it has just run, down to 0.
     fright: f32,
-    tame: bool,
+    manner: Manner,
+    /// How fast it runs, trots and walks, in metres a second.
+    paces: [f32; 3],
     far: Option<Entity>,
     /// Where the far mesh is measured from.
     far_from: DVec2,
     remade: f32,
+}
+
+/// What a herd makes of the party.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Manner {
+    /// Livestock, which pays it no mind.
+    Tame,
+    /// Lets it walk in among them, and looks up (Casimir, 31 Dec 2026: "They
+    /// are a herd animal, they should be fine with people walking up to them").
+    Calm,
+    Shy,
+}
+
+impl Manner {
+    fn of(def: &MobDef) -> Manner {
+        match def.temperament {
+            _ if !def.huntable() => Manner::Tame,
+            Temperament::Passive => Manner::Calm,
+            _ => Manner::Shy,
+        }
+    }
 }
 
 /// The herds that are drawn.
@@ -125,6 +158,10 @@ pub struct Herds {
     looked: Option<f32>,
     posed: f32,
     seconds: f32,
+    /// How long the calm ones still run after a fight, in seconds.
+    spooked: f32,
+    /// How many animals the party had tamed when they were last looked for.
+    tamed: usize,
     whole: Living,
 }
 
@@ -132,6 +169,29 @@ impl Herds {
     /// How many animals are drawn, for the tests and the frame counter.
     pub fn count(&self) -> usize {
         self.drawn.values().map(|herd| herd.animals.len()).sum()
+    }
+
+    /// The animals within `cells` of `focus`: which, their species and where.
+    pub(crate) fn within(
+        &self,
+        focus: &ViewFocus,
+        cells: f32,
+    ) -> Vec<(Wild, &MobId, (WorldCell, Vec2))> {
+        let party = place_of(focus);
+        let near = f64::from(cells * CELL_METRES);
+        let mut found = Vec::new();
+        for (&herd, drawn) in &self.drawn {
+            for (animal, one) in drawn.animals.iter().enumerate() {
+                if one.lost || one.gone || one.at.distance(party) > near {
+                    continue;
+                }
+                let cell = cell_at(one.at);
+                let offset = (one.at - middle_of(cell)).as_vec2() / CELL_METRES;
+                let wild = Wild::OfHerd { herd, animal };
+                found.push((wild, &drawn.herd.mob, (cell, offset)));
+            }
+        }
+        found
     }
 }
 
@@ -204,14 +264,19 @@ impl Drawn {
                     height: 0.0,
                     read_at: DVec2::NAN,
                     lost: false,
+                    gone: false,
                 }
             })
             .collect();
+        let def = mob(&herd.mob);
+        let times = |of: fn(&MobDef) -> u32, usual: f32| def.map_or(1.0, |d| of(d) as f32 / usual);
+        let runs = times(|def| def.combat_speed, 16.0);
         Drawn {
             middle: from,
             animals,
             fright: 0.0,
-            tame: !mob(&herd.mob).is_some_and(MobDef::huntable),
+            manner: def.map_or(Manner::Tame, Manner::of),
+            paces: [RUN * runs, TROT * runs, WALK * times(|def| def.walk, 8.0)],
             far: None,
             far_from: from,
             remade: f32::MAX,
@@ -236,8 +301,20 @@ impl Drawn {
 
     /// `seconds` go by, `now` seconds into the watch, with the party at
     /// `party`.
-    fn live(&mut self, seconds: f32, now: f32, party: DVec2, footing: &mut Footing) {
+    fn live(
+        &mut self,
+        (seconds, now): (f32, f32),
+        spooked: bool,
+        party: DVec2,
+        footing: &mut Footing,
+    ) {
         let mut ran = false;
+        let shy_now = match self.manner {
+            Manner::Tame => false,
+            Manner::Calm => spooked,
+            Manner::Shy => true,
+        };
+        let [run, trot, walk] = self.paces;
         let shy = SHY_WITHIN + FRIGHT_REACH * self.fright;
         for animal in &mut self.animals {
             let from_party = (animal.at - party).as_vec2();
@@ -255,19 +332,22 @@ impl Drawn {
             let spot = self.middle + animal.place + way_of(round).as_dvec2() * 1.6;
             let to_spot = (spot - animal.at).as_vec2();
             let far = to_spot.length();
-            animal.runs = !self.tame && away < if animal.runs { SAFE_AT } else { shy };
+            animal.runs = shy_now && away < if animal.runs { SAFE_AT } else { shy };
             let (way, pace) = if animal.runs {
                 ran |= away < SHY_WITHIN;
                 // Away from the party, each a little its own way.
                 let bent = heading_of(from_party) + (chance(animal.seed, 8) - 0.5) * 0.9;
-                (way_of(bent), RUN * (0.85 + chance(animal.seed, 9) * 0.3))
-            } else if !self.tame && spot.distance(party) < f64::from(SAFE_AT) {
+                (way_of(bent), run * (0.85 + chance(animal.seed, 9) * 0.3))
+            } else if self.manner == Manner::Calm && !spooked && away < LOOKS_UP {
+                // It stops and looks at whoever has come.
+                (-from_party, 0.0)
+            } else if shy_now && spot.distance(party) < f64::from(SAFE_AT) {
                 // Its place is too near the party: it stands and watches.
                 (-from_party, 0.0)
             } else if far > 14.0 {
-                (to_spot, TROT)
+                (to_spot, trot)
             } else if far > if animal.speed > 0.1 { 0.25 } else { 1.0 } {
-                (to_spot, WALK.min(far))
+                (to_spot, walk.min(far))
             } else {
                 (Vec2::ZERO, 0.0)
             };
@@ -323,7 +403,7 @@ impl Drawn {
         // A third as many, each as much larger as keeps the crowd as dark.
         let (every, larger) = if off > THIN_FROM { (3, 1.7) } else { (1, 1.0) };
         for (i, animal) in self.animals.iter().enumerate() {
-            if animal.whole || animal.lost || i % every != 0 {
+            if animal.whole || animal.lost || animal.gone || i % every != 0 {
                 continue;
             }
             let at = (animal.at - self.far_from).as_vec2();
@@ -433,6 +513,15 @@ pub(crate) fn draw_herds(
         let new = found.into_iter().map(|(key, herd)| (key, Drawn::new(herd)));
         herds.drawn.extend(new);
     }
+    if looked.is_none() || herds.looked == Some(0.0) || herds.tamed != game.0.tamed.len() {
+        herds.tamed = game.0.tamed.len();
+        for (&herd, drawn) in &mut herds.drawn {
+            for (animal, one) in drawn.animals.iter_mut().enumerate() {
+                let wild = Wild::OfHerd { herd, animal };
+                one.gone = herds.tamed > 0 && game.0.has_tamed(wild.id());
+            }
+        }
+    }
 
     let mut footing = Footing {
         ground: &ground,
@@ -441,6 +530,11 @@ pub(crate) fn draw_herds(
         near: HashMap::new(),
     };
     let fighting = game.0.fight.is_some();
+    herds.spooked = if fighting {
+        SPOOKED_SECONDS
+    } else {
+        (herds.spooked - seconds).max(0.0)
+    };
     let mut full: Vec<(f32, u64, usize)> = Vec::new();
     let mut remade = false;
     for (&key, drawn) in &mut herds.drawn {
@@ -450,7 +544,8 @@ pub(crate) fn draw_herds(
         drawn.remade += stage.time.delta_secs();
         let off = drawn.middle.distance(party) as f32;
         if off < MINDED_WITHIN * 2.0 && !fighting {
-            drawn.live(seconds, herds.seconds, party, &mut footing);
+            let spooked = herds.spooked > 0.0;
+            drawn.live((seconds, herds.seconds), spooked, party, &mut footing);
         }
         let every = if off < MINDED_WITHIN * 2.0 {
             REMADE_EVERY.0
@@ -521,7 +616,7 @@ pub(crate) fn draw_herds(
         let animal = &mut drawn.animals[i];
         let (height, stands) = footing.at(animal.at);
         (animal.height, animal.lost, animal.read_at) = (height, !stands, animal.at);
-        if animal.lost {
+        if animal.lost || animal.gone {
             continue;
         }
         let (near, afar) = shapes_of(&mut herds.shapes, def, &ground.palette, season);

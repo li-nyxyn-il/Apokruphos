@@ -14,7 +14,7 @@ use varif_core::combat::{
 use varif_core::mob::Spirit;
 use varif_core::rites::RiteLore;
 use varif_core::space::WorldCell;
-use varif_core::{load_world, Command, CommandError, Event, World};
+use varif_core::{load_world, Command, CommandError, EquipSlot, Event, World};
 
 mod common;
 use common::FIRST_LEG;
@@ -719,9 +719,30 @@ fn every_weapon_has_a_chance_and_numbers_tell() {
     assert!(won[0] > 15 && won[1] > 5 && won[2] < 5, "{won:?}");
 }
 
+/// PLACEHOLDER balance: a pack of wolves does not lose heart while it is led
+/// (Casimir, 31 Dec 2026), and three people with swords still see the
+/// biggest pack off.
+#[test]
+fn a_pack_of_wolves_can_be_beaten() {
+    let wins = |many| {
+        let wolves = Band {
+            many,
+            arm: "wolf",
+            archetype: Archetype::PackHunter,
+            morale: 55,
+        };
+        let won = |&seed: &u64| bout(Band::of(3, "sword"), wolves, seed) == Some(Side::PARTY);
+        (0..20).filter(won).count()
+    };
+    assert!(wins(5) > 14);
+}
+
 /// Two of the species `mob` come for the party, who stand on open ground.
 fn on_the_ground(mob: &str) -> World {
-    let mut world = load_world(FIRST_LEG).unwrap();
+    begin(mob, load_world(FIRST_LEG).unwrap())
+}
+
+fn begin(mob: &str, mut world: World) -> World {
     let mob = varif_core::MobId::new(mob);
     world.apply(Command::MeetMobs { mob, count: 2 }).unwrap();
     world.fight.as_mut().unwrap().mobs_stood = vec![WorldCell::new(4, 0), WorldCell::new(4, 2)];
@@ -805,4 +826,128 @@ fn wraiths_leave_by_daylight() {
         world.fight_on(&Field::default(), &[still; 40]).unwrap();
         assert_eq!(far(&world) > began, leaves, "at {hour}");
     }
+}
+
+/// How far the player gets in a second, in hundredths of their usual walk.
+fn pace(world: &World, sprint: bool) -> u32 {
+    let active = world.fight.as_ref().unwrap();
+    active.live.as_ref().unwrap().pace(&active.fight, sprint)
+}
+
+/// Someone who sprints catches the quickest game there is, for as long as
+/// they have the breath, and still hurries after that.
+#[test]
+fn a_sprint_catches_a_deer() {
+    let mut world = on_the_ground("deer");
+    let active = world.fight.as_mut().unwrap();
+    let live = active.live.as_ref().unwrap();
+    let deer = active.fight.fighters.values().find(|f| f.mob.is_some());
+    // Someone of speed 16 goes as fast as the player walks.
+    let flees = deer.unwrap().speed() * rules().pace.running / 16;
+    let player = live.player.unwrap();
+    assert_eq!(pace(&world, false), 100);
+    assert!(pace(&world, true) > flees + 25, "{flees}");
+
+    let active = world.fight.as_mut().unwrap();
+    active.fight.fighters.get_mut(&player).unwrap().fatigue = 0;
+    let spent = pace(&world, true);
+    assert!(spent > 100 && spent < rules().pace.sprinting, "{spent}");
+}
+
+/// Takes every weapon from everyone.
+fn disarm(world: &mut World) {
+    for sheet in world.people.iter_mut().filter_map(|p| p.sheet.as_mut()) {
+        sheet.equipped.retain(|worn| worn.item.weapon().is_none());
+        sheet.inventory.retain(|item| item.weapon().is_none());
+    }
+}
+
+/// Puts a good of the merchants' in the player's pack.
+fn packs(world: &mut World, good: &str) -> String {
+    let item = varif_core::trade_book().good(good).unwrap().item.clone();
+    let player = world.player_id().unwrap();
+    let sheet = world.people[player.index()].sheet.as_mut().unwrap();
+    let name = item.name.clone();
+    sheet.inventory.push(item);
+    name
+}
+
+#[test]
+fn the_player_changes_weapons_in_a_fight() {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    let player = world.player_id().unwrap();
+    disarm(&mut world);
+    let (sword, bow) = (packs(&mut world, "sword"), packs(&mut world, "long-bow"));
+    let hold = |item: &str| Command::Equip {
+        item: item.into(),
+        slot: EquipSlot::MainHand,
+        who: None,
+    };
+    world.apply(hold(&sword)).unwrap();
+    let mut world = begin("wolf", world);
+    let me = world.fight.as_ref().unwrap().live.as_ref().unwrap().player;
+    let me = me.unwrap();
+    let mine = |world: &World| {
+        let active = world.fight.as_ref().unwrap();
+        let body = active.live.as_ref().unwrap().bodies[&me];
+        (active.fight.fighters[&me].clone(), body)
+    };
+    // It has been worn some by the time it is put away.
+    let active = world.fight.as_mut().unwrap();
+    active.fight.fighters.get_mut(&me).unwrap().weapon_left = Some(7);
+
+    let change = world.next_weapon(None).unwrap();
+    assert_eq!(change.len(), 2, "{change:?}");
+    for command in change {
+        world.apply(command).unwrap();
+    }
+    let (fighter, body) = mine(&world);
+    assert_eq!(fighter.weapon.class, WeaponClass::Bow);
+    assert_eq!(fighter.weapon_left, Some(120));
+    assert_eq!(body.handling, rules().arms["long-bow"]);
+    let of = rules().change_weapon;
+    assert_eq!(body.doing, Doing::Changing { left: of, of });
+    let sheet = world.person(player).unwrap().sheet.as_ref().unwrap();
+    let put_away = sheet.inventory.iter().find(|item| item.name == sword);
+    assert_eq!(put_away.unwrap().durability, 7);
+    assert_eq!(sheet.in_slot(EquipSlot::MainHand).unwrap().name, bow);
+
+    // Round again, with what is left of it.
+    for command in world.next_weapon(None).unwrap() {
+        world.apply(command).unwrap();
+    }
+    let (fighter, body) = mine(&world);
+    assert_eq!(fighter.weapon.class, WeaponClass::Blade);
+    assert_eq!(fighter.weapon_left, Some(7));
+    assert_eq!(body.handling, rules().arms["sword"]);
+
+    // Bare hands, and nothing but the hands.
+    let empty = Command::Unequip {
+        slot: EquipSlot::MainHand,
+        who: None,
+    };
+    world.apply(empty).unwrap();
+    let (fighter, body) = mine(&world);
+    assert_eq!((fighter.weapon, fighter.weapon_left), (Weapon::FISTS, None));
+    assert_eq!(body.handling, rules().fists);
+    let coat = Command::Unequip {
+        slot: EquipSlot::Body,
+        who: None,
+    };
+    assert_eq!(world.apply(coat), Err(CommandError::NotInAFight));
+}
+
+/// Someone with one weapon has none to change to.
+#[test]
+fn one_weapon_cannot_be_changed() {
+    let mut world = load_world(FIRST_LEG).unwrap();
+    disarm(&mut world);
+    let none = Err(CommandError::NoOtherWeapon);
+    assert_eq!(world.next_weapon(None), none);
+    packs(&mut world, "sword");
+    // From bare hands to the sword, and no further.
+    let change = world.next_weapon(None).unwrap();
+    assert_eq!(change.len(), 1);
+    world.apply(change[0].clone()).unwrap();
+    assert_eq!(world.next_weapon(None), none);
 }

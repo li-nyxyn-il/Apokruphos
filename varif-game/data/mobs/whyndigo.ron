@@ -18,6 +18,7 @@ MobDef(
     damage_kind: Cut,
     armour: 3,
     combat_speed: 16,
+    walk: 12,
     morale: 90,
     size: 2,
     hostile: true,

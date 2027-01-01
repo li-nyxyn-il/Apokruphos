@@ -100,7 +100,8 @@ fn a_strayed_creature_goes_home() {
     };
     bubble.roam(ROAM_TICK, UNSEEN);
     assert_eq!(bubble.mobs[0].state, MobState::Return);
-    bubble.roam(52 * ROAM_TICK, UNSEEN);
+    // It walks home at a deer's walk, not a person's.
+    bubble.roam(75 * ROAM_TICK, UNSEEN);
     assert!(away(bubble.mobs[0].cell, home.cell(16, 16)) <= HOME_NEAR);
     assert_ne!(bubble.mobs[0].state, MobState::Return);
 }
@@ -153,19 +154,21 @@ fn gap(bubble: &Bubble) -> i64 {
 }
 
 #[test]
-fn grazers_watch_the_party_then_run_from_it() {
-    // Skittish and passive.
-    for def in ["deer", "bison"] {
+fn shy_grazers_watch_the_party_then_run_from_it() {
+    for def in ["deer", "elk"] {
         let mut bubble = meeting(def, 2, 27, EAST);
         assert_eq!(bubble.roam(ROAM_TICK, DAY), None);
         assert_eq!(bubble.mobs[0].state, MobState::Alert, "{def}");
         assert_eq!(gap(&bubble), 27 * 27, "it watches from where it is");
 
-        let mut bubble = meeting(def, 2, 12, EAST);
+        let mut bubble = meeting(def, 2, 8, EAST);
         assert_eq!(bubble.roam(ROAM_TICK, DAY), None);
         assert_eq!(bubble.mobs[0].state, MobState::Flee, "{def}");
         assert_eq!(bubble.roam(30 * ROAM_TICK, DAY), None);
-        assert!(gap(&bubble) > i64::from(NOTICE_DAY).pow(2) - 60, "{def}");
+        // It has stopped to look back, and is not gone for good.
+        let stops = i64::from(NOTICE_DAY * 2 / 3).pow(2);
+        assert!((stops..stops * 2).contains(&gap(&bubble)), "{def}");
+        assert_eq!(bubble.mobs[0].state, MobState::Alert, "{def}");
 
         // In the dark it has not noticed a party this far off.
         let mut bubble = meeting(def, 2, 18, EAST);
@@ -176,6 +179,19 @@ fn grazers_watch_the_party_then_run_from_it() {
         bubble.roam(ROAM_TICK, night);
         assert_eq!(bubble.mobs[0].state, MobState::Idle, "{def}");
     }
+}
+
+/// Casimir, 31 Dec 2026: "They are a herd animal, they should be fine with
+/// people walking up to them."
+#[test]
+fn herd_animals_let_the_party_walk_up() {
+    let mut bubble = meeting("bison", 2, 12, EAST);
+    bubble.roam(ROAM_TICK, DAY);
+    assert_eq!(bubble.mobs[0].state, MobState::Idle, "it pays no mind");
+    let mut bubble = meeting("bison", 2, 1, EAST);
+    assert_eq!(bubble.roam(60 * ROAM_TICK, DAY), None);
+    assert_eq!(bubble.mobs[0].state, MobState::Alert);
+    assert_eq!(gap(&bubble), 1, "it looks up and stays");
 }
 
 #[test]

@@ -15,6 +15,10 @@
 //! five pins at Yhlgrym and no other.
 //! Iyve's temporary biome map v2 (30 Dec 2026) moved every pin on the slice
 //! except Atzhaim's, which is still Shentzlia, and the chunk off the maps.
+//! The Yhlgrym valley then became a biome of its own (31 Dec 2026), which moved
+//! the pins at Yhlgrym by their biome alone, with every height as it was, and
+//! what grows gathered into groves, which moved every pin with props but the
+//! piedmont's cells.
 
 mod common;
 use varif_core::{
@@ -110,8 +114,8 @@ const PINNED_EDITED: [u64; 2] = [0x31F0_E9FA_73C7_B36E, 0x3458_E913_9D79_B3E8];
 const PINNED: [u64; 7] = [
     0x7712_437E_5C80_24B4,
     0x005F_DEB3_9712_722A,
-    0x2B6E_7947_54A2_1464,
-    0xD3F3_2369_F024_7291,
+    0xCAB9_4CFF_F81F_6C74,
+    0xB2A6_7585_9E66_0B15,
     0x5FE1_D008_4E1E_F81B,
     0x3AAF_C6A3_BB33_6DFF,
     0x160C_9936_9D3E_E5DC,
@@ -143,8 +147,8 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 
 const PINNED_ROADS: [u64; 3] = [
     0x2831_12A9_58BD_4894,
-    0xE671_894A_3E2C_2580,
-    0x2986_5E46_05B3_A5F5,
+    0xA2DE_2749_D029_A3BC,
+    0xF88D_7C8C_97F7_1BA9,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
@@ -176,8 +180,8 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_STAMPS: [u64; 6] = [
     0xA8CF_56BE_FD91_53BF,
     0x66A8_EBB0_8B1E_427F,
-    0x561B_18F8_FD41_8409,
-    0x526A_A718_0C86_3D2B,
+    0x8549_936F_A703_97D9,
+    0xB120_AA0E_C958_3A17,
     0xCC23_A6EC_97AC_5B63,
     0xCC23_A6EC_97AC_5B63,
 ];
@@ -211,12 +215,12 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 const PINNED_SCATTER: [u64; 10] = [
     0xCB1E_4DF8_3EBC_70AB,
     0x7712_437E_5C80_24B4,
-    0xF9D1_4573_8068_C422,
-    0xDE68_6D73_B6BC_DEAA,
-    0x9FC7_0876_722D_C332,
-    0x08D0_7CDF_1C46_0D64,
-    0x3065_0A57_67F7_21EA,
-    0x4E5D_A864_BF66_1051,
+    0xCADA_2025_B913_43E2,
+    0x695F_11DB_FDEC_3FAA,
+    0x627B_AE62_0932_686C,
+    0xEDFA_6732_856D_A534,
+    0x8835_A6F6_56A5_A884,
+    0xB443_9A3B_4C35_B015,
     0x5E4C_DDD3_CE4E_D72D,
     0x5FE1_D008_4E1E_F81B,
 ];

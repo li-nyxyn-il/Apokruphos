@@ -298,6 +298,14 @@ impl Chunk {
         self.props[Self::index(x, y)] = u8::try_from(prop + 1).expect("at most 255 props");
     }
 
+    /// Takes the prop off cell `(x, y)`, and lets people walk there if it
+    /// was in their way.
+    pub(crate) fn clear_prop(&mut self, x: u32, y: u32) {
+        if std::mem::take(&mut self.props[Self::index(x, y)]) != 0 {
+            self.clear_flags(x, y, BLOCKED);
+        }
+    }
+
     /// A 64-bit digest of the chunk's coordinates and its props, row by row
     /// (FNV-1a), for pinning scatter in tests.
     pub fn props_digest(&self) -> u64 {

@@ -21,6 +21,7 @@ MobDef(
     damage_kind: Pierce,
     // The slowest tier: Fauna 6.6's drift of 0.5 times a person's pace.
     combat_speed: 12,
+    walk: 8,
     morale: 70,
     hostile: true,
     // Combat spec 9.1: a haunt is the wraiths' default when they beat the

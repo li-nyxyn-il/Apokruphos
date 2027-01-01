@@ -10,8 +10,8 @@
 //!   chunk or a cell by name or number.
 //! - **Tools** work on the ground under the pointer. Terrain and Paint biome
 //!   are Terrain mode's brushes, on the same ground and with the same undo
-//!   and files. Roads ([`roads`]), Rivers and Lakes ([`water`]) change the
-//!   world file, as World mode does, with its undo and files.
+//!   and files. Roads ([`roads`]), Rivers and Lakes ([`water`]) and Towns
+//!   ([`towns`]) change the world file, as World mode does, with its undo and files.
 //!
 //! [`camera`] is the arithmetic of the view, [`scene`] draws the picture and
 //! [`marks`] what is drawn over it.
@@ -22,6 +22,7 @@ mod painted;
 mod roads;
 pub mod scene;
 mod tiles;
+mod towns;
 mod water;
 
 use bevy::math::{DVec2, UVec2};
@@ -51,6 +52,8 @@ pub enum Tool {
     Rivers,
     /// Fills hollows, and draws and moves the shores of lakes.
     Lakes,
+    /// Builds towns.
+    Towns,
 }
 
 /// Where the view looks, what it shows and what is in the hand.
@@ -74,11 +77,14 @@ pub struct WorldView {
     worked_with: Tool,
     pub roads: roads::RoadTool,
     pub water: water::WaterTool,
+    pub towns: towns::TownTool,
     show: Show,
     /// What is typed into "Go to".
     find: String,
     /// The world point under the pointer.
     pub hover: Option<DVec2>,
+    /// The same where a building is in the way, for the Towns tool.
+    roof: Option<DVec2>,
     /// When the held brush last dabbed, in the interface's seconds, and where.
     dabbed: Option<(f64, WorldCell)>,
     marks: marks::Marks,
@@ -116,6 +122,7 @@ impl Default for WorldView {
             worked_with: Tool::default(),
             roads: roads::RoadTool::default(),
             water: water::WaterTool::default(),
+            towns: towns::TownTool::default(),
             show: Show {
                 places: true,
                 roads: true,
@@ -125,6 +132,7 @@ impl Default for WorldView {
             },
             find: String::new(),
             hover: None,
+            roof: None,
             dabbed: None,
             marks: marks::Marks::default(),
             finest: 0,
@@ -269,6 +277,7 @@ pub fn panel(
                 (Tool::Roads, "Roads"),
                 (Tool::Rivers, "Rivers"),
                 (Tool::Lakes, "Lakes"),
+                (Tool::Towns, "Towns"),
             ] {
                 ui.selectable_value(&mut view.tool, tool, label);
             }
@@ -292,6 +301,15 @@ pub fn panel(
                 let go = view.water.panel(ui, lakes, world, status, actions);
                 if let Some((point, across)) = go {
                     view.look_at(point, across);
+                }
+            }
+            Tool::Towns => {
+                if let Some(Ok(session)) = &terrain.session {
+                    let go = view.towns.panel(ui, world, session, status, actions);
+                    if let Some((point, across)) = go {
+                        view.look_at(point, across);
+                        view.camera.pitch = view.camera.pitch.min(1.0);
+                    }
                 }
             }
             Tool::Roads => {
@@ -444,6 +462,7 @@ pub fn central(
     terrain: &mut TerrainMode,
     world: &mut WorldMode,
     status: &mut String,
+    actions: &mut Vec<WorldAction>,
 ) {
     if !matches!(terrain.session, Some(Ok(_))) {
         return;
@@ -480,6 +499,14 @@ pub fn central(
                 HIGHEST * tall,
             )
         });
+        let built = |p: DVec2| {
+            let cell = cell_under(p);
+            let rises = tiles::rises(&ground, cell);
+            f64::from(ground.metres(cell, level).max(0.0) + rises) * tall
+        };
+        view.roof = pointer
+            .filter(|_| view.tool == Tool::Towns)
+            .and_then(|at| view.drawn.pick(share(at), built, HIGHEST * tall));
     }
 
     if view.tool != Tool::Roads {
@@ -488,6 +515,7 @@ pub fn central(
     if view.worked_with != view.tool {
         view.worked_with = view.tool;
         view.water.put_down();
+        view.towns.put_down();
     }
     let held = match (view.tool, &terrain.session) {
         (Tool::Rivers | Tool::Lakes, Some(Ok(session))) => {
@@ -497,6 +525,13 @@ pub fn central(
             let held = tool.point(view, lakes, world, session, &response, status);
             tool.keep_up(world, session, status);
             view.water = tool;
+            held
+        }
+        (Tool::Towns, Some(Ok(session))) => {
+            let mut tool = std::mem::take(&mut view.towns);
+            tool.keys(ui, world, session, status, actions);
+            let held = tool.point(view, world, session, &response, status);
+            view.towns = tool;
             held
         }
         (Tool::Roads, Some(Ok(session))) => {

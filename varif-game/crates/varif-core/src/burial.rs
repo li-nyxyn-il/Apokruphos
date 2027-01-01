@@ -29,7 +29,7 @@ use crate::sun::sunrise;
 use crate::text::person_name;
 use crate::units::Distance;
 use crate::world::{PlaceKind, World};
-use crate::{Date, TravelMode, HORSE, MINUTES_PER_DAY, MINUTES_PER_HOUR};
+use crate::{Date, TravelMode, MINUTES_PER_DAY, MINUTES_PER_HOUR};
 
 /// How long a grave or a pyre whose ashes are not kept takes, in hours.
 pub const GRAVE_HOURS: u32 = 2;
@@ -225,7 +225,7 @@ impl World {
         if self.travel_mode == TravelMode::Caravan {
             return usize::MAX;
         }
-        let horses = self.party_animals(HORSE).count();
+        let horses = self.party_mounts().count();
         let ridden = match self.travel_mode {
             TravelMode::Horse => self.company().people as usize,
             _ => 0,

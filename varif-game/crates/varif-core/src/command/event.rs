@@ -916,6 +916,12 @@ pub enum Event {
         what: String,
         count: u32,
     },
+    /// The party stood at a leaguestone and read it, or tried to
+    /// ([`crate::leaguestones`]).
+    LeaguestoneRead {
+        stone: String,
+        readings: Vec<crate::leaguestones::Reading>,
+    },
     /// The party filled this many flasks, from the rain or at a source of
     /// water.
     FlasksFilled {
@@ -928,6 +934,17 @@ pub enum Event {
         mob: MobId,
         count: u32,
         left: u32,
+    },
+    /// A wild animal ate from the player's hand, and will follow after `left`
+    /// more such meals.
+    AteFromHand {
+        mob: MobId,
+        left: u32,
+    },
+    /// A wild animal is the party's now, under this name.
+    Tamed {
+        mob: MobId,
+        name: String,
     },
     /// A carcass spoiled and is gone.
     CarcassSpoiled {

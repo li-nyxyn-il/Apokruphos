@@ -14,6 +14,7 @@ MobDef(
     damage: (3, 10),
     damage_kind: Blunt,
     combat_speed: 12,
+    walk: 8,
     morale: 30,
     size: 2,
     hostile: false,

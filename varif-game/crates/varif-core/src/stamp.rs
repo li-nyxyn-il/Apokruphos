@@ -3,9 +3,14 @@
 //! A town grid ([`TownGrid`]) is a hand-made stamp pinned to the world at its
 //! `origin`. On the generated ground (steps 29 and 30) it replaces whatever
 //! was generated under its footprint, the rectangle of its cells (Bevy world
-//! page, 5b, *Generating one chunk*, step 4). It sits there one of two ways
-//! (Casimir, 7 Dec 2026; [`StampMode`]):
+//! page, 5b, *Generating one chunk*, step 4). It sits there one of three ways
+//! ([`StampMode`]):
 //!
+//! - **Ground**, as every real town does (Casimir, 31 Dec 2026). The town is
+//!   a region of the world: the ground is the world's own, terrain edits,
+//!   rivers and all, inside the footprint and round it, and the grid only
+//!   says what stands on it. The edits are made on the ground of the world's
+//!   own seed, so only that seed's ground is checked.
 //! - **Terraced** (the default). The ground under the footprint is cut and
 //!   filled to one flat base, and each cell stands its grid height above
 //!   it. The base is the middle (the median) of the generated ground's
@@ -63,7 +68,7 @@ pub struct Stamp {
     pub depth: i32,
     pub mode: StampMode,
     /// The height of the flat base a terraced stamp stands on, in steps
-    /// above sea level. Zero for a draped stamp.
+    /// above sea level. Zero for the others.
     pub base: i16,
     /// The cell each site stands on, by site key, in grid cells.
     pub sites: BTreeMap<String, (u32, u32)>,
@@ -106,15 +111,24 @@ impl Stamp {
         let mut ramp = Vec::with_capacity(heights.capacity());
         for y in 0..depth as u32 {
             for x in 0..width as u32 {
-                heights.push(grid.height_at(x, y).unwrap_or(0));
-                cells.push(grid.cell(x, y).unwrap_or(TownCell::Blocked));
+                let kind = grid.cell(x, y).unwrap_or(TownCell::Blocked);
+                if grid.stamp == StampMode::Ground {
+                    // The grid's heights are only a copy of the ground, and
+                    // so may be behind it.
+                    heights.push(0);
+                    let wet = kind.is_walkable() && maps.water.wet(grid.world_cell((x, y)), 0);
+                    cells.push(if wet { TownCell::Water } else { kind });
+                } else {
+                    heights.push(grid.height_at(x, y).unwrap_or(0));
+                    cells.push(kind);
+                }
                 ramp.push(grid.ramp(x, y));
             }
         }
         let (lots, buildings) = painted_buildings(grid);
         let origin = grid.origin_cell();
         let base = match grid.stamp {
-            StampMode::Draped => 0,
+            StampMode::Draped | StampMode::Ground => 0,
             StampMode::Terraced => {
                 let mut ground: Vec<i16> = (0..depth)
                     .flat_map(|y| (0..width).map(move |x| (x, y)))
@@ -218,7 +232,7 @@ impl Stamp {
             let i = (y as i32 * self.width + x as i32) as usize;
             let height = match self.mode {
                 StampMode::Terraced => self.base.saturating_add(self.heights[i]),
-                StampMode::Draped => ground().saturating_add(self.heights[i]),
+                StampMode::Draped | StampMode::Ground => ground().saturating_add(self.heights[i]),
             };
             return Some(StampCell::Footprint {
                 height,
@@ -229,7 +243,7 @@ impl Stamp {
         }
         let g = ground();
         let height = match self.mode {
-            StampMode::Draped => g,
+            StampMode::Draped | StampMode::Ground => g,
             StampMode::Terraced => {
                 let limit = APRON + 1 - d;
                 let lift = (i32::from(self.base) - i32::from(g)).clamp(-limit, limit);
@@ -358,15 +372,15 @@ impl Stamps {
     }
 
     /// The height of a world cell for drawing it from far off, in sixteenths
-    /// of a step ([`crate::chunk::SUB_STEPS`]): a town's own ground where a
-    /// terraced one stands, so that its hills show from outside it, and
+    /// of a step ([`crate::chunk::SUB_STEPS`]): just as it is close to, in a
+    /// town that is not draped, so that its hills show from outside it, and
     /// [`ground_height_coarse`] at `lod` everywhere else.
     pub fn height_coarse(&self, cell: WorldCell, maps: &WorldMaps, lod: u32) -> i32 {
-        let terraced = |stamp: &&Stamp| stamp.mode == StampMode::Terraced;
+        let exact = |stamp: &&Stamp| stamp.mode != StampMode::Draped;
         match self
             .footprint(cell)
-            .filter(terraced)
-            .and_then(|stamp| stamp.cell(cell, || 0))
+            .filter(exact)
+            .and_then(|stamp| stamp.cell(cell, || ground_height(self.seed, cell, maps)))
         {
             Some(StampCell::Footprint { height, .. }) => i32::from(height) * SUB_STEPS,
             _ => ground_height_coarse(self.seed, maps, cell, lod),
@@ -547,6 +561,14 @@ impl fmt::Display for StampProblem {
     }
 }
 
+/// The town grids of `file` with their copies of the ground taken again from
+/// `maps`, which must have the file's rivers and lakes on them
+/// ([`TownGrid::with_ground`]).
+pub fn towns_on_ground(file: &WorldFile, maps: &WorldMaps) -> Vec<TownGrid> {
+    let at = |cell| (ground_height(file.start.seed, cell, maps), maps.water.wet(cell, 0));
+    file.towns.iter().map(|town| town.with_ground(at)).collect()
+}
+
 /// The seeds `varif check-data` checks the stamps on. ASSUMPTION: three
 /// seeds are enough to catch a town that only fits the ground by luck.
 pub const CHECK_SEEDS: [u64; 3] = [0, 1, 192];
@@ -578,6 +600,9 @@ pub fn stamp_problems(seed: u64, file: &WorldFile, maps: &WorldMaps) -> Vec<Stam
     }
     let mut ground = Ground::new(maps, &roads, &stamps);
     for stamp in &stamps.stamps {
+        if stamp.mode == StampMode::Ground && seed != file.start.seed {
+            continue;
+        }
         let (lo, hi) = stamp.reserved_bounds();
         let bounds = (lo.offset(-1, -1), hi.offset(1, 1));
         let reached = ground.reach(&stamp.gate_cells(), bounds);

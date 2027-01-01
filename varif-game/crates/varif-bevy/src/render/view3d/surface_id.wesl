@@ -6,6 +6,8 @@
 
 struct IdViewUniform {
     clip_from_world: mat4x4<f32>,
+    // The eye and the wind, for the grass (sway.wesl, put after this file).
+    wind: GrassWind,
 }
 
 struct IdInstanceUniform {
@@ -25,6 +27,8 @@ struct VertexIn {
     @location(0) position: vec3<f32>,
 @if(HAS_VERTEX_COLOR)
     @location(1) color: vec4<f32>,
+@if(GRASS)
+    @location(2) blade: vec4<f32>,
 }
 
 struct VertexOut {
@@ -35,6 +39,11 @@ struct VertexOut {
 @vertex
 fn vertex(in: VertexIn) -> VertexOut {
     var out: VertexOut;
+@if(GRASS)
+    let still = instance.world_from_local * vec4<f32>(in.position, 1.0);
+@if(GRASS)
+    let world_pos = vec4<f32>(blade_corner(still.xyz, in.blade, view.wind), 1.0);
+@if(!GRASS)
     let world_pos = instance.world_from_local * vec4<f32>(in.position, 1.0);
     out.clip_position = view.clip_from_world * world_pos;
     if instance.object_id != 0u {

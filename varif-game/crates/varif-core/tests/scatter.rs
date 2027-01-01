@@ -1,5 +1,5 @@
 //! Scatter (C2 step 32): props placed on the generated ground by a biome
-//! rule table, seeded and evenly spaced, never on a road, stamp or site.
+//! rule table, seeded, in groves and drifts, never on a road, stamp or site.
 
 mod common;
 use common::FIRST_LEG;
@@ -112,6 +112,14 @@ fn the_table_reads_and_refuses_what_it_should() {
             r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 3, from_metres: 900, below_metres: 900)])])"#,
             "empty height band",
         ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 3, patches: [(field: 1, cells: 40, from: 60, to: 60)])])])"#,
+            "a patch of 40 cells from 60 to 60",
+        ),
+        (
+            r#"(props: [(key: "a", name: "A", blocks: true)], biomes: [(biome: "shentzlia", scatter: [(prop: "a", per_thousand: 3, patches: [(field: 1, cells: 40), (field: 2, cells: 40), (field: 3, cells: 40)])])])"#,
+            "3 patches",
+        ),
     ];
     for (text, names) in refused {
         let error = ScatterTable::from_text(text, &biomes)
@@ -147,7 +155,7 @@ fn each_biome_grows_its_canon_plants() {
             .map(|r| t.props[r.prop].key.as_str())
             .collect()
     };
-    let canon: [(&str, &[&str]); 7] = [
+    let canon: [(&str, &[&str]); 9] = [
         (
             "shentzlia",
             &["saltbush", "bahklia", "koniphyr", "willow_branch_pine"],
@@ -157,6 +165,20 @@ fn each_biome_grows_its_canon_plants() {
             &["sage", "redweed", "koniphyr", "willow_branch_pine"],
         ),
         ("yhlvyn_gorge", &["merrywood", "skhok", "koniphyr_flower"]),
+        // The manuscript's spring scene (Casimir, 31 Dec 2026), under slopes
+        // that have the mountains' conifers.
+        (
+            "yhlgrym_valley",
+            &[
+                "merrywood",
+                "skhok",
+                "koniphyr",
+                "willow_branch_pine",
+                "koniphyr_flower",
+            ],
+        ),
+        // The mountains are full of trees (Casimir, 30 Dec 2026).
+        ("shentz_ptormia_belt", &["koniphyr", "willow_branch_pine"]),
         (
             "maphlia_piedmont",
             &["ebynwood", "merrywood", "niaphyr", "zeiphyr"],
@@ -184,10 +206,8 @@ fn each_biome_grows_its_canon_plants() {
     for bare in ["koloudian_desert", "yhlmahn", "kamlor"] {
         assert_eq!(grown(bare), Vec::<&str>::new(), "{bare}");
     }
-    // Everywhere else has springs, and these two nothing more.
-    for spring in ["shentz_ptormia_belt", "aphlora_lowlands"] {
-        assert_eq!(grown(spring), ["spring"], "{spring}");
-    }
+    // Everywhere else has springs, and Aphlora nothing more.
+    assert_eq!(grown("aphlora_lowlands"), ["spring"]);
     for (biome, _) in canon {
         assert!(grown(biome).contains(&"spring"), "{biome}");
     }
@@ -199,16 +219,17 @@ fn each_biome_grows_its_canon_plants() {
     }
 }
 
-/// Shentzlia is one biome in three height bands: bahklia on the valley
-/// floor, conifers above it, and the conifers without the grass on the hyls.
+/// Shentzlia is one biome in height bands: bahklia on the valley floor, forest
+/// where the ground climbs to the mountains, and no grass on the hyls.
 #[test]
 fn shentzlia_grows_different_plants_as_the_ground_rises() {
     let shentzlia = BiomeTable::from_text(TABLE).unwrap().find("shentzlia");
     let t = table();
     let found = |metres: i32| -> BTreeMap<&str, u32> {
         let mut found = BTreeMap::new();
-        for y in 0..200 {
-            for x in 0..200 {
+        // Wide enough to have many groves and clearings in it.
+        for y in 0..1200 {
+            for x in 0..1200 {
                 if let Some(p) = t.prop_at(9, WorldCell::new(x, y), shentzlia, None, metres) {
                     *found.entry(t.props[p].key.as_str()).or_insert(0) += 1;
                 }
@@ -216,7 +237,7 @@ fn shentzlia_grows_different_plants_as_the_ground_rises() {
         }
         found
     };
-    let (floor, conifers, hyl) = (found(1000), found(1400), found(1700));
+    let (floor, conifers, hyl) = (found(950), found(1400), found(1700));
     assert!(floor.contains_key("bahklia") && floor.contains_key("saltbush"));
     assert!(!floor.contains_key("willow_branch_pine"));
     assert!(!conifers.contains_key("bahklia") && !conifers.contains_key("saltbush"));
@@ -236,9 +257,9 @@ fn the_conifers_of_upper_shentz_stop_at_the_treeline() {
     let upper = BiomeTable::from_text(TABLE).unwrap().find("upper_shentz");
     let t = table();
     let trees = |metres: i32| {
-        (0..200 * 200)
+        (0..800 * 800)
             .filter_map(|i| {
-                let cell = WorldCell::new(i % 200, i / 200);
+                let cell = WorldCell::new(i % 800, i / 800);
                 t.prop_at(9, cell, upper, None, metres)
             })
             .filter(|&prop| TREES.contains(&t.props[prop].key.as_str()))
@@ -339,6 +360,46 @@ fn scatter_changes_nothing_but_props_and_blocked_cells() {
     }
 }
 
+/// Rules held to patches grow in groves: the patches hold their share of the
+/// ground, a rule has its whole density inside them and nothing outside, and
+/// two rules that share a field and size share their groves.
+#[test]
+fn patches_hold_their_share_and_gather_what_grows_into_groves() {
+    use varif_core::ScatterPatch;
+    let grove = |from, to| ScatterPatch {
+        field: 1,
+        cells: 50,
+        from,
+        to,
+    };
+    let across = 1500;
+    let cells = || (0..across * across).map(|i| WorldCell::new(i % across - 700, i / across - 700));
+    for (from, to) in [(0, 25), (80, 100), (60, 80), (0, 100)] {
+        let held = cells().filter(|&c| grove(from, to).holds(5, c)).count();
+        let share = held as f64 * 100.0 / f64::from(across * across);
+        let wanted = f64::from(to - from);
+        assert!((share - wanted).abs() < 4.0, "{share} for {from} to {to}");
+    }
+    let biomes = BiomeTable::from_text(TABLE).unwrap();
+    let text = r#"(props: [(key: "a", name: "A", blocks: true), (key: "b", name: "B", blocks: true)],
+        biomes: [(biome: "shentzlia", scatter: [
+            (prop: "a", per_thousand: 40, patches: [(field: 1, cells: 50, from: 80)]),
+            (prop: "b", per_thousand: 40, patches: [(field: 1, cells: 50, from: 80)]),
+        ])])"#;
+    let t = ScatterTable::from_text(text, &biomes).unwrap();
+    let mut found = [0u32; 2];
+    for cell in cells() {
+        if let Some(prop) = t.prop_at(5, cell, biomes.find("shentzlia"), None, 0) {
+            assert!(grove(80, 100).holds(5, cell));
+            found[prop] += 1;
+        }
+    }
+    let wanted = 40.0 / 1000.0 * 0.2 * f64::from(across * across);
+    for found in found {
+        assert!((f64::from(found) / wanted - 1.0).abs() < 0.25, "{found}");
+    }
+}
+
 #[test]
 fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
     let maps = placeholder_maps();
@@ -385,7 +446,8 @@ fn props_of_one_rule_are_evenly_spaced_and_near_their_density() {
         upper_cells > 4000,
         "the patch is mostly Upper Shentz: {upper_cells}"
     );
-    for rule in &t.rules[upper] {
+    let even = |rule: &&varif_core::ScatterRule| rule.patches.iter().all(Option::is_none);
+    for rule in t.rules[upper].iter().filter(even) {
         let cells = by_prop.get(&rule.prop).cloned().unwrap_or_default();
         // Evenly spaced: no two props of one rule closer than a third of a
         // tile, counting a diagonal as one (later rules can lose a cell to

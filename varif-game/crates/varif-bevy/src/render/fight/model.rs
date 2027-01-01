@@ -610,6 +610,13 @@ impl FightScreen {
         board.origin.is_some().then_some(board)
     }
 
+    /// Adds a line to what is said, and drops the oldest.
+    pub(super) fn say(&mut self, line: String) {
+        self.log.push(line);
+        let keep = self.log.len().saturating_sub(4);
+        self.log.drain(..keep);
+    }
+
     /// Says and marks at once what happened in a fight in real time.
     pub(super) fn tell(&mut self, events: &[CombatEvent]) {
         let Some(board) = &self.board else {

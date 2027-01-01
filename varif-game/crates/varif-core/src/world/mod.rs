@@ -447,6 +447,14 @@ pub struct World {
     /// again ([`crate::gather`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gathered: Vec<crate::gather::Gathered>,
+    /// The wild animals that have eaten from the player's hand today
+    /// ([`crate::taming`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fed: Vec<crate::taming::Fed>,
+    /// The animals the party has tamed, as they were out in the wild, so that
+    /// none is found there again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tamed: BTreeSet<crate::taming::WildId>,
     /// Those of the company who are out scouting, foraging or hunting
     /// ([`crate::errands`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -468,6 +476,11 @@ pub struct World {
     /// species by their own road weight.
     #[serde(skip)]
     pub road_biomes: crate::encounter::RoadBiomes,
+    /// The cells the leaguestones stand on, for a party off the road. The
+    /// front end sets them from the ground with [`World::set_stones`]; they
+    /// are not saved. Empty: only a road's stones, by its leagues, count.
+    #[serde(skip)]
+    pub stone_cells: Vec<crate::space::WorldCell>,
     /// The biome map, for the encounter tables off the road. The front end
     /// sets it with [`World::set_field_biomes`]; it is not saved. `None`:
     /// off the road every encounter is by road weight, at

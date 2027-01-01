@@ -103,7 +103,7 @@ pub struct Walker {
     heading: f32,
     height: f32,
     /// The way they face while they sit, or `None` for someone on their feet.
-    sits: Option<f32>,
+    pub(super) sits: Option<f32>,
 }
 
 /// From `(a, at)` to `(b, to)` in cells, x east and y south.
@@ -128,6 +128,7 @@ impl Walker {
     fn on_the_move(place: &Place) -> Walker {
         Walker {
             height: place.height,
+            sits: place.seated.then_some(place.heading),
             ..Walker::at(place.at, place.heading)
         }
     }
@@ -540,7 +541,9 @@ fn offer_talks(
             .iter()
             .map(|(who, walker, _)| (who.0, walker.cells_from(&focus)))
             .filter(|&(id, way)| in_reach(id, way));
-        let (following, others): (Vec<_>, Vec<_>) = ways.partition(|w| company.of(w.0).is_some());
+        // On the way they are always near: whoever is looked at is meant.
+        let follows = |id| world.camp.is_none() && company.of(id).is_some();
+        let (following, others): (Vec<_>, Vec<_>) = ways.partition(|w| follows(w.0));
         let looked_at = || addressed(following, rig.yaw).filter(|(claim, _)| !claim.behind);
         offered = addressed(others, rig.yaw)
             .or_else(looked_at)

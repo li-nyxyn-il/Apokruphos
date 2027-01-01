@@ -70,7 +70,7 @@ fn herds_graze_the_open_land_and_livestock_by_the_towns() {
     // 31 Dec tables hold fewer bison, so the slice towns see hundreds.
     assert!(kinds["bison"] > 200, "{kinds:?}");
     assert!(kinds["sheep"] > 20, "{kinds:?}");
-    assert_eq!(fnv1a(seen.as_bytes()), 12_307_889_913_176_770_181);
+    assert_eq!(fnv1a(seen.as_bytes()), 1_056_546_639_331_569_570);
 }
 
 /// A herd is one herd whoever looks for it, and grazes on without a jump from
@@ -138,4 +138,23 @@ fn the_party_hunts_from_a_great_herd_in_sight() {
     assert!(fight.mobs.values().all(|id| *id == herd.mob));
     let most = usize::from(mob(&herd.mob).unwrap().group.1);
     assert_eq!(fight.mobs.len(), most);
+}
+
+/// The land is not even: the valley of Yhlgrym has its bison in every season
+/// (Casimir, 30 Dec 2026), and other country as large has none at all.
+#[test]
+fn the_valley_keeps_its_bison_and_the_land_is_uneven() {
+    let (_, gen) = world_and_ground();
+    let bison = |at: WorldCell, day: u64| {
+        let near = herds_near(&gen, day * 24 * 60, at, 5 * HERD_SQUARE);
+        near.iter().filter(|h| h.mob.as_str() == "bison").count()
+    };
+    let valley = gen.stamps.stamps.iter().find(|s| s.place == "yhlgrym");
+    let valley = valley.unwrap().origin;
+    for day in [0, 50, 150, 250, 350] {
+        assert!(bison(valley, day) >= 2, "day {day}");
+    }
+    let country = (0..24).map(|n| bison(valley.offset(16_000 + n * 3_000, -40_000), 50));
+    let country: Vec<usize> = country.collect();
+    assert!(country.contains(&0) && country.iter().any(|&n| n > 3));
 }

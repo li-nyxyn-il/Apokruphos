@@ -53,6 +53,16 @@ as it does today. A town is a region of the map: gates, buildings and streets
 are placed in the world, and the town's file keeps whatever lies in its
 region, by location.
 
+- **The ground.** `StampMode::Ground`: the town adds nothing to the world's
+  heights. `towns.ron` holds a copy of them for the town walk, taken again at
+  each save. `town-ground` moved the three towns' heights into the edits; every
+  height in and round them is the same as before.
+- **The tool.** Buildings, streets, walls, ground, gates and sites, the
+  region's edges, and founding a town at any place or a new one. Each step is
+  one undo.
+- **The seed.** The edits fit the seed in `start.ron`. After changing it, look
+  at the towns again.
+
 ## What does not change
 
 Everything here is a layer over `height.png`, so the sculpting done in Blender

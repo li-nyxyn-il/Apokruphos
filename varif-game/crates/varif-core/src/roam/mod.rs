@@ -71,8 +71,10 @@ use crate::herds::herds_near;
 use crate::maps::{BiomeTable, STEP_METRES};
 use crate::mob::{mob, Family, MobDef, MobId, Spirit, Temperament};
 use crate::offroad::step_quarters;
+use crate::ranges::{plenty, share};
 use crate::rng::{derive, roll_chance, roll_range};
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
+use crate::taming::WildId;
 use crate::units::Terrain;
 use crate::weather::absolute_hour;
 use crate::world::World;
@@ -147,6 +149,15 @@ pub const NOTICE_NIGHT: i32 = 15;
 /// bolts from under its feet. PLACEHOLDER.
 pub const NOTICE_SMALL: i32 = 8;
 
+/// How far off a creature at ease lets the party come before it stops and
+/// looks up, in cells. It does not run (Casimir, 31 Dec 2026: "I want to be
+/// able to walk up to them"). PLACEHOLDER.
+pub const LOOKS_UP: i32 = 5;
+
+/// How near the camp hunters come that wait for it to break up, in cells.
+/// PLACEHOLDER.
+pub const KEEPS_OFF: i32 = 12;
+
 /// How many days a chunk stays empty once the party has killed or driven
 /// off its group: one season (FAU-03, ruled 21 Dec 2026).
 pub const CLEARED_DAYS: u64 = 100;
@@ -178,10 +189,16 @@ const SPREAD: usize = 5;
 const ANCHOR_TRIES: u64 = 8;
 /// About how many steps pass between a creature's decisions. PLACEHOLDER.
 const DECIDE_EVERY: u64 = 20;
+/// Small game that walks slower than this only feeds: a turtle.
+/// PLACEHOLDER.
+const PLODS: u32 = 4;
 /// How many steps a wandering creature keeps to a heading. PLACEHOLDER.
 const HEADING_STEPS: u64 = 8;
 /// One step in this many, a feeding creature moves a cell. PLACEHOLDER.
 const GRAZE_EVERY: u64 = 10;
+/// What a creature that walks as fast as a person has as its
+/// [`MobDef::walk`].
+const PERSON_WALKS: u64 = crate::combat::SPEED_NORMAL as u64;
 /// How far from the middle of its home chunk a creature strays before it
 /// turns back, and how near it comes before it stops. PLACEHOLDER.
 const HOME_RANGE: i32 = 28;
@@ -360,13 +377,35 @@ pub fn spawn_chunk(
 ) -> Vec<MobInstance> {
     let [x, y] = chunk_fields(chunk.coord);
     let draw = |field: u64, n: u64| derive(seed, DOMAIN_ROAM, &[field, day, x, y, n]);
-    if !roll_chance(draw(ROAM_PRESENT, 0), GROUP_CHANCE) {
-        return Vec::new();
-    }
-    let Some(def) = table.pick(hour, draw(ROAM_SPECIES, 0)).and_then(mob) else {
+    let Some(def) = group_of(seed, day, chunk.coord, table, hour).and_then(mob) else {
         return Vec::new();
     };
     stand_group(chunk, def, draw, [ROAM_COUNT, ROAM_ANCHOR, ROAM_UID])
+}
+
+/// Whether `chance` out of 100, as many times over as the country round
+/// `middle` is rich ([`plenty`]), comes up in `draw`.
+fn comes_up(draw: u64, chance: u32, seed: u64, day: u64, middle: WorldCell) -> bool {
+    draw % 10_000 < u64::from(chance) * plenty(seed, day, middle)
+}
+
+/// The species of the group that the chunk at `coord` holds, if it holds one.
+fn group_of(
+    seed: u64,
+    day: u64,
+    coord: ChunkCoord,
+    table: &EncounterTable,
+    hour: u8,
+) -> Option<&MobId> {
+    let [x, y] = chunk_fields(coord);
+    let draw = |field: u64| derive(seed, DOMAIN_ROAM, &[field, day, x, y, 0]);
+    let middle = middle_of(coord);
+    comes_up(draw(ROAM_PRESENT), GROUP_CHANCE, seed, day, middle)
+        .then(|| {
+            let times = |id: &MobId| share(seed, day, id, middle);
+            table.pick_weighed(hour, draw(ROAM_SPECIES), times)
+        })
+        .flatten()
 }
 
 /// The band of quiet game that `chunk` holds on `day` besides its group
@@ -382,18 +421,18 @@ pub fn spawn_game(
     let [x, y] = chunk_fields(chunk.coord);
     let draw = |field: u64, n: u64| derive(seed, DOMAIN_ROAM, &[field, day, x, y, n]);
     let chance = table.game_chance.unwrap_or(GAME_CHANCE);
-    if !roll_chance(draw(GAME_PRESENT, 0), chance) {
+    let middle = middle_of(chunk.coord);
+    if !comes_up(draw(GAME_PRESENT, 0), chance, seed, day, middle) {
         return Vec::new();
     }
     // The bubble tells groups apart by their chunk and species.
-    let there = roll_chance(draw(ROAM_PRESENT, 0), GROUP_CHANCE)
-        .then(|| table.pick(hour, draw(ROAM_SPECIES, 0)))
-        .flatten();
+    let there = group_of(seed, day, chunk.coord, table, hour);
     let quiet = |id: &MobId| {
         let family = mob(id).filter(|def| !def.hostile).map(|def| def.family);
         matches!(family, Some(Family::SmallGame | Family::Grazer)) && Some(id) != there
     };
-    let picked = table.pick_among(hour, draw(GAME_SPECIES, 0), quiet);
+    let times = |id: &MobId| u64::from(quiet(id)) * share(seed, day, id, middle);
+    let picked = table.pick_weighed(hour, draw(GAME_SPECIES, 0), times);
     let Some(def) = picked.and_then(mob) else {
         return Vec::new();
     };
@@ -551,8 +590,10 @@ impl Bubble {
             let hour = world.hour as u8;
             let group = spawn_chunk(self.seed, day, chunk, table, hour);
             let game = spawn_game(self.seed, day, chunk, table, hour);
-            self.admit(group);
-            self.admit(game);
+            for mut found in [group, game] {
+                found.retain(|m| !world.has_tamed(WildId(m.uid.0)));
+                self.admit(found);
+            }
         }
     }
 
@@ -803,10 +844,16 @@ impl Bubble {
             return None;
         }
         let shy = || {
-            // It watches from the outer third and runs from nearer, and one
-            // that runs does not stop while it can still see the party.
-            let near = within(cell, self.party, notice * 2 / 3);
-            Some(if near || state == MobState::Flee {
+            // It watches from afar and runs from nearer. One that runs stops
+            // to look back once it has twice as much ground between them
+            // (Casimir, 31 Dec 2026: "They should stop running").
+            let (bolts, stops) = match def.family {
+                Family::SmallGame => (NOTICE_SMALL / 2, NOTICE_SMALL),
+                _ => (notice / 3, notice * 2 / 3),
+            };
+            let runs = state == MobState::Flee;
+            let near = within(cell, self.party, if runs { stops } else { bolts });
+            Some(if near {
                 MobState::Flee
             } else {
                 MobState::Alert
@@ -815,11 +862,18 @@ impl Bubble {
         match def.temperament {
             Temperament::Tame => None,
             Temperament::Bound => Some(MobState::Alert),
-            Temperament::Hunting | Temperament::Territorial
-                if senses.camped && (senses.warded || !is_wraith(&def.id)) =>
+            Temperament::Passive => within(cell, self.party, LOOKS_UP).then_some(MobState::Alert),
+            // A pack waits round the camp and does not run from it.
+            Temperament::Hunting
+                if def.hostile && senses.camped && (senses.warded || !is_wraith(&def.id)) =>
             {
-                shy()
+                Some(if within(cell, self.party, KEEPS_OFF) {
+                    MobState::Flee
+                } else {
+                    MobState::Alert
+                })
             }
+            Temperament::Territorial if senses.camped => shy(),
             Temperament::Hunting if def.hostile => {
                 let strikes = state == MobState::Attack || within(cell, self.party, STRIKE_RANGE);
                 Some(if strikes {
@@ -973,7 +1027,7 @@ impl Bubble {
             let family = mob(&self.mobs[i].def).map(|def| def.family);
             let feeds = !matches!(family, Some(Family::Predator | Family::SmallPredator));
             let plods = family == Some(Family::SmallGame)
-                && mob(&self.mobs[i].def).is_some_and(|def| def.combat_speed < SPEED_NORMAL);
+                && mob(&self.mobs[i].def).is_some_and(|def| def.walk < PLODS);
             // PLACEHOLDER shares of the day. Small game is seldom still.
             match draw(ROAM_STATE, step) % 100 {
                 _ if plods => MobState::Forage,
@@ -989,7 +1043,12 @@ impl Bubble {
             state
         };
         let heading = (draw(ROAM_HEADING, step / HEADING_STEPS) % 4) as usize;
+        // Each kind goes at its own walk, and one slower than a person stands
+        // for a step now and then.
+        let walk = mob(&self.mobs[i].def).map_or(PERSON_WALKS, |def| u64::from(def.walk));
+        let walks = walk * (step + 1) / PERSON_WALKS > walk * step / PERSON_WALKS;
         let to = match state {
+            MobState::Wander | MobState::Return if !walks => None,
             MobState::Wander => Some(next_door(cell)[heading]),
             MobState::Forage => draw(ROAM_GRAZE, step)
                 .is_multiple_of(GRAZE_EVERY)
@@ -1020,15 +1079,15 @@ fn middle_of(chunk: ChunkCoord) -> WorldCell {
 }
 
 /// How many cells a creature of `def` runs in step `step`: its fighting
-/// pace against a person's walk, 1.5, 2 or 2.5 cells a step, the halves
-/// every other step. A wraith drifts at half a person's pace whatever it
+/// pace against a person's walk, an eighth of its `combat_speed`, with the
+/// part of a cell left over saved up. A wraith drifts at half a person's pace whatever it
 /// does (Fauna 6.6). PLACEHOLDER.
 fn cells_run(def: &MobDef, step: u64) -> u64 {
     if def.spirit == Some(Spirit::Wraith) {
         return step % 2;
     }
-    let halves = u64::from(def.combat_speed) / 4;
-    halves * (step + 1) / 2 - halves * step / 2
+    let eighths = u64::from(def.combat_speed);
+    eighths * (step + 1) / 8 - eighths * step / 8
 }
 
 /// How far apart two cells are, by the longer of their columns and rows.

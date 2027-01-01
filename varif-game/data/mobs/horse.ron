@@ -16,8 +16,10 @@ MobDef(
     damage: (2, 6),
     damage_kind: Blunt,
     combat_speed: 20,
+    walk: 14,
     morale: 30,
     size: 2,
+    ridden: true,
     hostile: false,
     spoil_hours: 48,
 )

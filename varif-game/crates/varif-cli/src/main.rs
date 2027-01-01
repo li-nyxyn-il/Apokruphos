@@ -17,6 +17,9 @@
 //! gives roads their shape on the strategic map, the slice's three by
 //! default, and writes it into `data/world/roads.ron`.
 //!
+//! `cargo run --release -- town-ground [data folder]` takes the towns' copies
+//! of the ground's heights again, as after a new height map.
+//!
 //! `cargo run --release -- sim-fights [fights] [first seed]` plays 1,000
 //! fights against each combat archetype and prints win, break and flee
 //! rates; `cargo run --release -- bench-ai [fights]` times the planner in a
@@ -31,6 +34,7 @@ mod placeholder;
 mod road_shapes;
 mod survey_water;
 mod sim;
+mod town_ground;
 
 use commands::*;
 use std::collections::BTreeMap;
@@ -312,6 +316,7 @@ fn run_tool(args: &[String]) -> Option<i32> {
         "placeholder-maps" => placeholder::run(rest),
         "road-shapes" => road_shapes::run(rest),
         "survey-water" => survey_water::run(rest),
+        "town-ground" => town_ground::run(rest),
         "sim-fights" => sim::run_sim(rest),
         "sim-arms" => sim::run_arms(rest),
         "bench-ai" => sim::run_bench(rest),
@@ -378,6 +383,7 @@ fn add_maps(world: &mut World, path: &str, text: &str) {
             Ok(file) => {
                 let gen = varif_core::WorldGen::new(world.game_seed(), &file, maps);
                 world.set_road_biomes(varif_core::encounter::road_biome_profiles(&gen));
+                world.set_stones(gen.stones());
                 world.set_field_biomes(varif_core::encounter::FieldBiomes::of(&gen.maps));
             }
             Err(error) => eprintln!("Could not read the roads of {path}: {error}"),
@@ -398,6 +404,7 @@ fn load_save(world: &mut World, file: &str, path: &str) -> Result<(), String> {
         .map_err(|error| format!("Could not open {path}: {error}"))?;
     let mut loaded = save.world;
     add_maps(&mut loaded, path, &text);
+    loaded.take_leaguestones_of(world);
     *world = loaded;
     Ok(())
 }

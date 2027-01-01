@@ -196,6 +196,25 @@ fn a_file_reads_back_from_its_own_text() {
     assert_eq!((again, back), (coord, chunk));
 }
 
+/// A chunk with most of its cells edited is written in rows, and says the same.
+#[test]
+fn a_chunk_edited_all_over_reads_back_from_its_rows() {
+    let coord = ChunkCoord::new(3, -4);
+    let cells: Vec<String> = (0..CHUNK_SIZE)
+        .flat_map(|y| (0..CHUNK_SIZE).map(move |x| (x, y)))
+        .filter(|(x, y)| (x + y) % 7 != 0)
+        .map(|(x, y)| (x, y, x / 2 - y))
+        .filter(|&(_, _, dh)| dh != 0)
+        .map(|(x, y, dh)| format!("(x: {x}, y: {y}, dh: {dh})"))
+        .collect();
+    let all = edits(coord, &format!("cells: [{}]", cells.join(", ")));
+    let chunk = all.chunk(coord).unwrap();
+    let text = chunk.to_text(coord);
+    assert!(text.contains("format: 2"));
+    let (_, back) = ChunkEdits::parse(&edits_file_stem(coord), &text, &table()).unwrap();
+    assert_eq!(&back, chunk);
+}
+
 /// A bad file, or a chunk edited in two files, is refused with the reason.
 #[test]
 fn bad_files_are_refused_with_the_reason() {
@@ -219,11 +238,11 @@ fn bad_files_are_refused_with_the_reason() {
     assert!(refuse("1_2", "cells: [], colour: 3").contains("colour"));
     let format = ChunkEdits::parse(
         "1_2",
-        "(format: 2, chunk: (cx: 1, cy: 2), cells: [(x: 0, y: 0, dh: 1)])",
+        "(format: 3, chunk: (cx: 1, cy: 2), cells: [(x: 0, y: 0, dh: 1)])",
         &table,
     )
     .unwrap_err();
-    assert!(format.message.contains("format 2"));
+    assert!(format.message.contains("format 3"));
     assert_eq!(format.file, "1_2.ron");
 
     // A chunk cannot be edited twice.

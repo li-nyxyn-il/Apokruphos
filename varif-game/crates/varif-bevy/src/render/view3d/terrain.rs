@@ -169,9 +169,12 @@ impl TerrainColours {
             crate::render::palette::SwatchMode::Night,
         ];
         let swatch = |colour: &String| palette.nearest(hex_rgb(colour), all);
-        let textures = TerrainTextureLookup::new(&bundled_terrain_textures(), table);
+        let mapping = bundled_terrain_textures();
+        let textures = TerrainTextureLookup::new(&mapping, table);
+        let ground =
+            |b: &varif_core::Biome| swatch(mapping.biome_grounds.get(&b.key).unwrap_or(&b.colour));
         TerrainColours {
-            biomes: table.biomes.iter().map(|b| swatch(&b.colour)).collect(),
+            biomes: table.biomes.iter().map(ground).collect(),
             overlays: table.overlays.iter().map(|o| swatch(&o.colour)).collect(),
             unpainted: named("Granite Mid"),
             rock: named("Granite Mid"),
@@ -991,15 +994,18 @@ mod tests {
         assert!(edges > 0, "the chunk holds shared edges");
     }
 
+    /// A biome is drawn in its colour on the map, or in the ground colour
+    /// `biome_grounds` gives it, and both are in the palette.
     #[test]
     fn every_biome_is_drawn_in_its_own_palette_colour() {
         let gen = slice_ground();
+        let grounds = bundled_terrain_textures().biome_grounds;
         let palette = Palette::bundled();
         let colours = TerrainColours::new(&palette, &gen.maps.table);
         for (biome, &index) in gen.maps.table.biomes.iter().zip(&colours.biomes) {
             assert_eq!(
                 palette.swatches[usize::from(index)].rgb,
-                hex_rgb(&biome.colour)
+                hex_rgb(grounds.get(&biome.key).unwrap_or(&biome.colour))
             );
         }
         for (overlay, &index) in gen.maps.table.overlays.iter().zip(&colours.overlays) {

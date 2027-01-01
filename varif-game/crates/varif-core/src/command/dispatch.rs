@@ -14,6 +14,10 @@ impl World {
             return Err(CommandError::PylgrymDead);
         }
         if self.fight.is_some() {
+            let hands = matches!(command, Command::Equip { .. } | Command::Unequip { .. });
+            if hands && self.fight_goes_on_live() {
+                return self.change_hands(command);
+            }
             let open = match command {
                 Command::SubmitPlans { .. } | Command::AutoResolve => !self.fights_live(),
                 Command::ChooseFate { .. } | Command::PayBloodPrice => true,
@@ -116,7 +120,10 @@ impl World {
                     | Command::Gather { .. }
                     | Command::FillFlasks
                     | Command::CatchRain
+                    | Command::ReadLeaguestone { .. }
                     | Command::Harvest { .. }
+                    | Command::Tame { .. }
+                    | Command::Ride { .. }
                     | Command::LiftHaunt { .. }
                     | Command::SpeakRite { .. }
                     | Command::SetWatch { .. }
@@ -266,7 +273,10 @@ impl World {
             Command::Gather { cell, prop, supply } => self.gather(cell, &prop, supply),
             Command::FillFlasks => self.fill_flasks(),
             Command::CatchRain => self.catch_rain(),
+            Command::ReadLeaguestone { key } => self.read_leaguestone(&key),
             Command::Harvest { carcass } => self.harvest(carcass),
+            Command::Tame { mob, who } => self.tame(&mob, who),
+            Command::Ride { name } => self.ride_animal(&name),
             Command::LiftHaunt { spirit } => self.lift_haunt(spirit),
             Command::SetWatch { watcher } => self.set_watch(watcher),
             Command::SetJob { person, job } => self.set_job(person, job),

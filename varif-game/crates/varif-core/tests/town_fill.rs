@@ -101,6 +101,7 @@ fn test_town(place: &str) -> (TownGrid, Vec<(u32, u32)>) {
         notes: String::new(),
         buildings: Default::default(),
         stamp: StampMode::Terraced,
+        base: 0,
         cliff: None,
     };
     (grid, gates)

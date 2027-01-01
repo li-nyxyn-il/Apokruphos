@@ -3,7 +3,6 @@
 use super::grid::{Cell, RangeBand};
 use super::key::ActorKey;
 use super::wound::Severity;
-use crate::arms::HANDS;
 use crate::character::{Character, EffectKind, EffectPayload, Item};
 use crate::mob::{MobId, Spirit};
 use crate::rites::{RiteLore, RiteOdds};
@@ -398,10 +397,7 @@ impl Combatant {
     /// else bare hands; armour adds every worn armour effect.
     pub fn from_sheet(key: ActorKey, side: Side, cell: Cell, sheet: &Character) -> Combatant {
         let health = sheet.effective_health();
-        let held = HANDS
-            .into_iter()
-            .filter_map(|slot| sheet.in_slot(slot))
-            .find(|item| item.weapon().is_some());
+        let held = sheet.held_weapon();
         let weapon = held.and_then(Item::weapon).unwrap_or(Weapon::FISTS);
         let armour = sheet
             .equipped
@@ -457,6 +453,28 @@ impl Combatant {
             drain_spared: 0,
             spared_carry: 0,
         }
+    }
+
+    /// They hold something else in the middle of the fight: `before` is the
+    /// fighter their sheet made with what they held, and `now` with what they
+    /// hold. What the fight has done to them stays.
+    pub(crate) fn change_hands(&mut self, before: &Combatant, now: &Combatant) {
+        self.weapon = now.weapon;
+        self.weapon_left = now.weapon_left;
+        self.weapon_rank = now.weapon_rank;
+        self.armour = now.armour;
+        self.spirit_bane = now.spirit_bane;
+        self.vitality_bonus = now.vitality_bonus;
+        let moved = |of: u32| {
+            of.saturating_add(now.max_health)
+                .saturating_sub(before.max_health)
+        };
+        self.max_health = moved(self.max_health).max(1);
+        // Nobody falls for putting something down.
+        self.health = match self.health {
+            0 => 0,
+            health => moved(health).clamp(1, self.max_health),
+        };
     }
 
     /// Takes one hit off what the weapon in hand has left. True when that

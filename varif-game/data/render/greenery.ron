@@ -1,0 +1,49 @@
+// The grass round the camera in the 3D view, blade by blade: it stands up and
+// sways in the wind (view3d/meadow.rs). Flowers, bushes and trees are not here;
+// they are in data/world/maps/scatter.ron.
+//
+// blades: how many a square metre where it is thickest, up to 40. Each one costs
+//   triangles, so this is what a slow graphics chip feels.
+// height_cm: the shortest and the tallest.
+// cover: how much of the ground has grass, in hundredths. The rest is bare
+//   patches a few metres wide.
+// colours: palette names of the tips, by patch. A name twice is twice as common.
+//   The foot of a blade is a step darker on the same ramp.
+//
+// A biome that is not here has no blades: deserts, bare rock and snow. An
+// overlay takes the place of its biome, so farmland, which has its crops, has
+// none. Every number is a PLACEHOLDER to be tuned by eye.
+(
+    format: 1,
+    biomes: {
+        // "Grass never so green": thick, knee high and the greenest there is.
+        "yhlgrym_valley": (blades: 26, height_cm: (22, 55), cover: 96,
+            colours: ["Basin Green Mid", "Basin Green Mid", "Basin Green Mid", "Basin Green Lit"]),
+        // Tall steppe grass, green going to straw.
+        "shentzlia": (blades: 15, height_cm: (25, 70), cover: 78,
+            colours: ["Grass Lit", "Grass Lit", "Basin Green Lit", "Straw Lit"]),
+        // Thin and dry between the sagebrush.
+        "upper_shentz": (blades: 8, height_cm: (15, 40), cover: 45,
+            colours: ["Straw Lit", "Straw Mid", "Grass Lit"]),
+        // Moss and short grass between the stones of the pass.
+        "yhlvyn_gorge": (blades: 14, height_cm: (12, 35), cover: 62,
+            colours: ["Grass Mid", "Basin Green Mid", "Needle Lit"]),
+        "maphlia_piedmont": (blades: 13, height_cm: (20, 50), cover: 70,
+            colours: ["Grass Mid", "Basin Green Mid", "Grass Lit"]),
+        // Under the trees only what finds light.
+        "greenwood": (blades: 9, height_cm: (12, 35), cover: 40,
+            colours: ["Needle Lit", "Basin Green Shade"]),
+        "ptormyk_valley": (blades: 18, height_cm: (35, 95), cover: 88,
+            colours: ["Ptormyk Grass Sun", "Ptormyk Grass Sun", "Straw Lit"]),
+        // Mountain meadows between the rocks.
+        "shentz_ptormia_belt": (blades: 10, height_cm: (10, 32), cover: 48,
+            colours: ["Needle Lit", "Grass Mid", "Basin Green Mid"]),
+        "aphlora_lowlands": (blades: 18, height_cm: (20, 50), cover: 88,
+            colours: ["Grass Mid", "Basin Green Mid", "Grass Lit"]),
+    },
+    overlays: {
+        // Reeds.
+        "marsh": (blades: 12, height_cm: (50, 130), cover: 55,
+            colours: ["Grass Mid", "Basin Green Mid", "Straw Mid"]),
+    },
+)

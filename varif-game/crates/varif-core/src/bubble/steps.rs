@@ -24,6 +24,8 @@ impl Bubble {
     ///   [`Command::StepOffRoad`], and a step onto any road takes it.
     /// - **In a town**, a step is a [`Command::StepInTown`]. A town is
     ///   entered and left by its gates.
+    /// - **Riding** goes as walking does, and spends less time on the same
+    ///   ground. A caravan keeps to orders on the map.
     /// - **In a camp** the party has pitched, a step goes anywhere in it that
     ///   nothing stands. The world hears nothing of it and no time passes.
     /// - **In a fight in real time** nothing holds the party back: one that
@@ -90,7 +92,7 @@ impl Bubble {
             if world.ride.is_some() {
                 return Err(BubbleError::Refused(CommandError::InCaravan));
             }
-            if world.travel_mode != TravelMode::OnFoot {
+            if world.travel_mode == TravelMode::Caravan {
                 return Err(BubbleError::Refused(CommandError::NotOnFoot));
             }
         }
@@ -100,6 +102,16 @@ impl Bubble {
         if !cells_join(self.stood_on(here, from_cell), to_cell) {
             return Err(BubbleError::CannotStep(to));
         }
+        // A rider pays less for the same ground.
+        let rides = world.travel_mode == TravelMode::Horse && self.grid_cell(world, to).is_none();
+        let quarters = if rides {
+            let terrain = step_terrain(to_cell.1, gen.field().terrain(to.map_cell()));
+            quarters
+                .or_else(|| self.step_cost(gen, to))
+                .map(|on_foot| quarters_by(TravelMode::Horse, terrain, on_foot))
+        } else {
+            quarters
+        };
         let mut events = if world.off_road.is_some() {
             self.step_across_country(world, gen, to_cell, to, quarters)?
         } else {
@@ -246,6 +258,17 @@ impl Bubble {
                 on_line
             };
             (along, walked_for(along, line_length, length))
+        };
+        // A rider covers two walk-minutes of road in a minute, so an odd one
+        // waits for the next.
+        let ends = to == from_gate || to == to_gate;
+        let behind = target
+            .walk_minutes()
+            .abs_diff(journey.walked.walk_minutes());
+        let target = if world.travel_mode == TravelMode::Horse && !ends && behind == 1 {
+            journey.walked
+        } else {
+            target
         };
         let command = if to == from_gate {
             // Back through the gate the party left by: turn around and walk

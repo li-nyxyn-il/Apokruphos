@@ -43,7 +43,7 @@ fn place_kind_name(kind: PlaceKind) -> &'static str {
     }
 }
 
-const SITE_KINDS: [SiteKind; 9] = [
+pub(super) const SITE_KINDS: [SiteKind; 9] = [
     SiteKind::Gate,
     SiteKind::Inn,
     SiteKind::Temple,
@@ -55,7 +55,7 @@ const SITE_KINDS: [SiteKind; 9] = [
     SiteKind::Landmark,
 ];
 
-fn site_kind_name(kind: SiteKind) -> &'static str {
+pub(super) fn site_kind_name(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Gate => "Gate",
         SiteKind::Inn => "Inn",
@@ -155,6 +155,8 @@ pub enum WorldAction {
     Save,
     NewSite(usize),
     DeleteSite(usize, usize),
+    /// Takes a site out of a place's town and off its list, by their keys.
+    DeleteTownSite(String, String),
     NewRoadFrom(usize),
 }
 
@@ -269,6 +271,10 @@ impl EditorState {
                 .doc
                 .delete_site(place, site, &people)
                 .map(|()| "Deleted the site. It is not saved yet.".to_string()),
+            WorldAction::DeleteTownSite(place, site) => world
+                .doc
+                .delete_town_site(&place, &site, &people)
+                .map(|()| "Took it away. It is not saved yet.".to_string()),
             WorldAction::NewRoadFrom(place) => world.doc.new_road(Some(place)).map(|at| {
                 world.table = WorldTable::Roads;
                 world.road = Some(at);
@@ -289,11 +295,21 @@ impl EditorState {
             self.status = "World mode saves into a world folder; open the editor on one.".into();
             return;
         };
-        let written = match self
-            .world
-            .doc
-            .save(&dir, self.factions_text.as_deref(), &self.disk)
-        {
+        // The towns' copies of the ground can only change with these.
+        let (world, saved) = (self.world.doc.world(), &self.world.doc.saved);
+        if world.towns != saved.towns || world.water != saved.water {
+            self.open_terrain();
+        }
+        let factions = self.factions_text.as_deref();
+        let doc = &mut self.world.doc;
+        let written = match &self.terrain.session {
+            Some(Ok(session)) => {
+                let ground = session.saved_ground(doc.world());
+                doc.save(&dir, Some(&ground), factions, &self.disk)
+            }
+            _ => doc.save(&dir, None, factions, &self.disk),
+        };
+        let written = match written {
             Ok(written) => written,
             Err(message) => {
                 self.status = message;
@@ -304,8 +320,40 @@ impl EditorState {
             self.status = "Nothing to save.".to_string();
             return;
         }
-        let mut status = format!("Saved {}.", written.join(", "));
-        match read_world_text(&dir) {
+        self.status = format!("Saved {}.", written.join(", "));
+        self.read_back(&dir, context);
+    }
+
+    /// Once the terrain edits are saved, gives the towns their copies of the
+    /// ground again.
+    pub fn save_town_ground(&mut self, context: &mut EditorContext) {
+        if !std::mem::take(&mut self.terrain.just_saved) {
+            return;
+        }
+        let (Some(Ok(session)), Some(dir)) = (&self.terrain.session, self.world.dir.clone()) else {
+            return;
+        };
+        let doc = &mut self.world.doc;
+        let ground = session.saved_ground(&doc.saved);
+        let factions = self.factions_text.as_deref();
+        match doc.save_ground(&dir, &ground, factions, &self.disk) {
+            Ok(written) if written.is_empty() => {}
+            Ok(_) => {
+                self.status.push_str(" The towns there have the new ground.");
+                self.read_back(&dir, context);
+            }
+            Err(why) => self.status.push_str(&format!(
+                " But a town cannot be walked on that ground: {why} Smooth it or lay stairs, \
+                 and save the towns."
+            )),
+        }
+    }
+
+    /// Reads the world back from the folder it was saved in, for the other
+    /// modes and their checks.
+    fn read_back(&mut self, dir: &std::path::Path, context: &mut EditorContext) {
+        let mut status = std::mem::take(&mut self.status);
+        match read_world_text(dir) {
             Ok(text) => {
                 match load_world_with(&text, self.factions_text.as_deref(), &self.disk) {
                     Ok(world) => *context = EditorContext::from_world(&world),

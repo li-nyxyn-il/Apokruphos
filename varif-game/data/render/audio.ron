@@ -114,6 +114,7 @@
         "shentz_ptormia_belt": Some("hyls_too_high"),
         "vin_vonelhyl": Some("hyls_too_high"),
         "yhlvyn_gorge": Some("hyls_too_high"),
+        "yhlgrym_valley": Some("hyls_too_high"),
         "Camp": Some("the_wilderness_is_no_home"),
         "Strategic": Some("the_wilderness_is_no_home"),
     },
@@ -126,7 +127,7 @@
             // everywhere at the out-of-region weight.
             "the_wilderness_is_no_home": (),
             "hyls_too_high": (
-                situations: ["Snow", "shentz_ptormia_belt", "vin_vonelhyl", "yhlvyn_gorge"],
+                situations: ["Snow", "shentz_ptormia_belt", "vin_vonelhyl", "yhlvyn_gorge", "yhlgrym_valley"],
             ),
             "the_red_celestia": (
                 situations: ["ClearNight"],

@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::game::travel::{perform_actions, HudAction, HudNote};
 use crate::game::GameSet;
 use crate::render::view3d::far::FAR_LEVELS;
+use crate::render::view3d::meadow::GRASS_REACH;
 use crate::render::view3d::stream::VIEW_RADIUS;
 use crate::render::view3d::woods::WOODS_REACH;
 use crate::storage;
@@ -79,6 +80,9 @@ pub struct Graphics {
     /// How far trees are drawn past the near terrain, in tiles of 256 m
     /// ([`crate::render::view3d::woods`]); 0 draws none there.
     pub far_trees: i32,
+    /// How far off grass stands blade by blade, in metres
+    /// ([`crate::render::view3d::meadow`]); 0 draws none.
+    pub grass: i32,
     pub shadows: Shadows,
 }
 
@@ -88,6 +92,7 @@ impl Default for Graphics {
             far_levels: FAR_LEVELS,
             near_radius: VIEW_RADIUS,
             far_trees: WOODS_REACH,
+            grass: GRASS_REACH,
             shadows: Shadows::Full,
         }
     }
@@ -100,6 +105,7 @@ impl Graphics {
             far_levels: self.far_levels.clamp(1, FAR_LEVELS),
             near_radius: self.near_radius.clamp(1, VIEW_RADIUS),
             far_trees: self.far_trees.clamp(0, WOODS_REACH),
+            grass: self.grass.clamp(0, GRASS_REACH),
             ..self
         }
     }
@@ -111,6 +117,7 @@ pub enum GraphicsChoice {
     FarLevels(u32),
     NearRadius(i32),
     FarTrees(i32),
+    Grass(i32),
     Shadows(Shadows),
 }
 
@@ -130,6 +137,7 @@ impl GraphicsChoice {
                 far_trees,
                 ..graphics
             },
+            GraphicsChoice::Grass(grass) => Graphics { grass, ..graphics },
             GraphicsChoice::Shadows(shadows) => Graphics {
                 shadows,
                 ..graphics
@@ -494,14 +502,18 @@ mod tests {
             far_levels: 1,
             near_radius: 1,
             far_trees: 0,
+            grass: 0,
             shadows: Shadows::Off,
         };
         for (text, wanted) in [
             (
-                "(far_levels: 0, near_radius: -4, far_trees: -1, shadows: Off)",
+                "(far_levels: 0, near_radius: -4, far_trees: -1, grass: -1, shadows: Off)",
                 low,
             ),
-            ("(far_levels: 99, near_radius: 99, far_trees: 99)", full),
+            (
+                "(far_levels: 99, near_radius: 99, far_trees: 99, grass: 99)",
+                full,
+            ),
         ] {
             assert_eq!(read(&format!("(graphics: {text})")), Ok(wanted), "{text}");
         }
@@ -509,11 +521,13 @@ mod tests {
         settings.choose(GraphicsChoice::FarLevels(4));
         settings.choose(GraphicsChoice::NearRadius(0));
         settings.choose(GraphicsChoice::FarTrees(4));
+        settings.choose(GraphicsChoice::Grass(20));
         settings.choose(GraphicsChoice::Shadows(Shadows::Near));
         let chosen = Graphics {
             far_levels: 4,
             near_radius: 1,
             far_trees: 4,
+            grass: 20,
             shadows: Shadows::Near,
         };
         assert_eq!(settings.graphics(), chosen);

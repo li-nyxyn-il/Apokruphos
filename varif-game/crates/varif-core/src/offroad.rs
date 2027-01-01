@@ -53,13 +53,21 @@ pub const fn step_quarters(terrain: Terrain) -> u32 {
     QUARTERS_PER_MINUTE * per / (WALK_CELLS_PER_MINUTE * walk)
 }
 
+/// What `quarters` on foot over `terrain` come to for whoever goes by `mode`,
+/// rounded up. A rider covers the same ground in less time ([`TravelMode::pace`]).
+pub const fn quarters_by(mode: TravelMode, terrain: Terrain, quarters: u32) -> u32 {
+    let (foot, foot_per) = TravelMode::OnFoot.pace(terrain);
+    let (goes, goes_per) = mode.pace(terrain);
+    (quarters * foot * goes_per).div_ceil(foot_per * goes)
+}
+
 /// The terrain of a biome, for its pace on foot. `ASSUMPTION` (Claude, 13
 /// Dec 2026): the open valleys, lowlands, steppe and desert are open
 /// ground; the forests, mountains, gorge and high country are rough.
 pub fn biome_terrain(key: &str) -> Terrain {
     match key {
         "shentzlia" | "maphlia_piedmont" | "ptormyk_valley" | "koloudian_desert"
-        | "aphlora_lowlands" => Terrain::Open,
+        | "aphlora_lowlands" | "yhlgrym_valley" => Terrain::Open,
         _ => Terrain::Rough,
     }
 }

@@ -15,7 +15,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use varif_core::combat::CampRite;
-use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld, HORSE};
+use varif_core::{PlaceId, TimeMode, Tongue, TravelMode, World as VarifWorld};
 
 use crate::game::auto_walk::AutoWalk;
 use crate::game::camp_plan::CampPlan;
@@ -150,7 +150,7 @@ fn ways(world: &varif_core::World) -> [bool; 3] {
             && mode != world.travel_mode
             && match mode {
                 TravelMode::OnFoot => true,
-                TravelMode::Horse => world.party_animals(HORSE).next().is_some(),
+                TravelMode::Horse => world.party_mounts().next().is_some(),
                 TravelMode::Caravan => world.wagons_at_hand() > 0,
             }
     })

@@ -63,8 +63,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    biome_of, far_water, overlay_of, Season, WorldCell, WorldGen, CHUNK_SIZE,
-    STEP_METRES, SUB_STEPS,
+    biome_of, far_water, overlay_of, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES, SUB_STEPS,
 };
 
 use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, TerrainStream};
@@ -75,7 +74,7 @@ use super::surface::{
 };
 use super::terrain::{FarVertex, TerrainColours, TerrainMesh, CELL_METRES};
 use super::time_lapse::TimeLapse;
-use super::woods::{Stand, Stands};
+use super::woods::{blooming, Blooming, Stand, Stands};
 use crate::game::GameWorld;
 use crate::settings::Settings;
 
@@ -528,11 +527,11 @@ pub fn sun_clearance(horizon: &[f32; 8], sun_dir: Vec3) -> f32 {
 
 /// Builds a level's mesh, its positions from its centre, its far shadows
 /// for a sun toward `sun_dir`, and the trees of `stands` on it, in blossom
-/// if `spring`.
+/// where their calendar of `blooming` is on.
 pub fn mesh_level(
     frame: &LevelFrame,
     gen: &WorldGen,
-    (stands, spring): (&Stands, bool),
+    (stands, blooming): (&Stands, Blooming),
     colours: &TerrainColours,
     cache: &Mutex<HeightCache>,
     sun_dir: Vec3,
@@ -638,7 +637,7 @@ pub fn mesh_level(
             let thickest = at.map(|v| woods[v]).into_iter();
             let thickest = thickest.max_by(|a, b| a.side.total_cmp(&b.side));
             let leaf = match thickest.and_then(|stand| stand.leaf) {
-                Some(leaf) if !is_water => Some(if spring { leaf.spring } else { leaf.usual }),
+                Some(leaf) if !is_water => Some(leaf.colour(blooming)),
                 _ => None,
             };
             let far = at.map(|v| FarVertex {
@@ -702,7 +701,7 @@ pub struct FarLevel(pub LevelFrame);
 struct BuildKey {
     frame: LevelFrame,
     sun: [u32; 3],
-    spring: bool,
+    blooming: Blooming,
 }
 
 /// The far terrain's levels: what is drawn, what is being built, what is
@@ -849,7 +848,7 @@ fn build_level(key: BuildKey, sun_dir: Vec3, ground: &Ground, far: &FarTerrain) 
     AsyncComputeTaskPool::get().spawn(async move {
         let frame = key.frame;
         let tile = level_reach(frame.level) * 2.0 / LEVEL_TILES as f32;
-        let woods = (&*stands, key.spring);
+        let woods = (&*stands, key.blooming);
         mesh_level(&frame, &gen, woods, &colours, &heights, sun_dir)
             .tiles(tile)
             .iter()
@@ -924,7 +923,7 @@ fn stream_batches(
         near_radius,
         levels,
         sun_dir,
-        spring,
+        blooming,
         dt,
     } = *sight;
     let wants_over = lapse.is_some_and(TimeLapse::wants_over);
@@ -1013,10 +1012,14 @@ fn stream_batches(
     let parts = frames
         .into_iter()
         .map(|frame| {
-            let key = BuildKey { frame, sun, spring };
+            let key = BuildKey {
+                frame,
+                sun,
+                blooming,
+            };
             let same = far.drawn.iter().flatten().find(|(drawn, _)| {
                 let was = Vec3::from_array(drawn.sun.map(f32::from_bits));
-                let as_it_was = (drawn.frame, drawn.spring) == (frame, spring);
+                let as_it_was = (drawn.frame, drawn.blooming) == (frame, blooming);
                 as_it_was && was.dot(sun_dir) > SAME_SUN
             });
             match same {
@@ -1049,7 +1052,7 @@ struct BatchSight<'a> {
     near_radius: i32,
     levels: u32,
     sun_dir: Vec3,
-    spring: bool,
+    blooming: Blooming,
     dt: f32,
 }
 
@@ -1082,8 +1085,7 @@ pub(crate) fn stream_far_terrain(
     let graphics = settings.graphics();
     let levels = graphics.far_levels as usize;
     let sun_dir = lighting.map_or(PLACEHOLDER_SUN_DIR.normalize(), |l| l.sun_dir);
-    let spring =
-        world.is_some_and(|world| Season::of_day(world.0.date.day_of_year) == Season::Spring);
+    let blooming = world.map_or([false; 2], |world| blooming(world.0.date.day_of_year));
     let near_radius = (stream.as_ref())
         .and_then(|stream| stream.near_radius)
         .unwrap_or(graphics.near_radius);
@@ -1100,7 +1102,7 @@ pub(crate) fn stream_far_terrain(
         near_radius,
         levels: graphics.far_levels,
         sun_dir,
-        spring,
+        blooming,
         dt: time.map_or(0.0, |time| time.delta_secs()),
     };
     if stream_batches(&mut commands, &mut meshes, far, &sight) {
@@ -1127,7 +1129,11 @@ pub(crate) fn stream_far_terrain(
     let sun = sun_dir.to_array().map(f32::to_bits);
     let wanted: Vec<BuildKey> = frames(centre, near_radius, graphics.far_levels)
         .into_iter()
-        .map(|frame| BuildKey { frame, sun, spring })
+        .map(|frame| BuildKey {
+            frame,
+            sun,
+            blooming,
+        })
         .collect();
     let new_drop = wanted[0].frame.drop_origin;
     let drawn_drop = far

@@ -249,12 +249,14 @@ impl OpenPages<'_> {
     }
 }
 
-/// Whether one of those pages may be open: the game is on, nobody is talking
-/// or fighting, and nothing is playing out.
+/// Whether one of those pages may be open: the game is on, nobody is talking,
+/// and nothing is playing out. A fight in real time waits while one is
+/// ([`super::skirmish`]); one by rounds has the screen to itself.
 pub(super) fn may_read(world: &VarifWorld, mode: Option<&Mode>, busy: bool) -> bool {
-    !busy
+    let fighting = world.fight_goes_on_live();
+    (!busy || fighting)
         && world.conversation.is_none()
-        && world.fight.is_none()
+        && (world.fight.is_none() || fighting)
         && !world.pylgrym_dead()
         && !matches!(mode, Some(Mode::Title | Mode::Editor))
 }
@@ -673,7 +675,8 @@ pub(crate) fn perform_actions(
                                 HudAction::Dead => PartyPage::Dead,
                                 _ => PartyPage::Captives,
                             };
-                            let any = open && page.of(&game.0).is_some();
+                            let at_peace = game.0.fight.is_none();
+                            let any = open && at_peace && page.of(&game.0).is_some();
                             party.set_if_neq(PartyPageOpen(any.then_some(page)));
                         }
                     }
@@ -929,6 +932,7 @@ fn close_pages(
         pylgrym.0 = false;
     }
     if let Some(page) = party.0 {
+        let free = free && game.0.fight.is_none();
         let stays = free && game.0.pressing_page().is_none() && page.of(&game.0).is_some();
         if !stays {
             party.0 = None;
@@ -1000,7 +1004,10 @@ fn outcome_words(world: &VarifWorld, event: &Event) -> Option<String> {
             | Event::BandLeaves(_)
             | Event::Gathered { .. }
             | Event::FlasksFilled { .. }
+            | Event::LeaguestoneRead { .. }
             | Event::Harvested { .. }
+            | Event::AteFromHand { .. }
+            | Event::Tamed { .. }
     )
     .then(|| varif_core::text::event_line(world, event))
 }

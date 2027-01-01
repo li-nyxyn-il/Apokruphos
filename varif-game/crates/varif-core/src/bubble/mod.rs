@@ -41,8 +41,9 @@ use crate::chunk::{biome_of, cells_join, is_water, overlay_of, Chunk, BLOCKED, R
 use crate::command::{Command, CommandError, Event};
 use crate::data::WorldFile;
 use crate::ids::{PersonId, PlaceId};
+use crate::leaguestones::{stone_spots, StandingStone, StoneSpot};
 use crate::maps::{WorldMaps, STEP_METRES};
-use crate::offroad::{step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
+use crate::offroad::{quarters_by, step_quarters, step_terrain, MacroField, QUARTERS_PER_MINUTE};
 use crate::road_raster::{RoadLine, RoadNet};
 use crate::roam::{MobInstance, CATCH_UP_MINUTES};
 use crate::save::GroundSave;
@@ -82,6 +83,12 @@ pub struct WorldGen {
     pub scatter: Option<ScatterTable>,
     /// The macro cost field (step 36), built the first time it is asked for.
     field: OnceLock<MacroField>,
+    /// Where the data puts the leaguestones, each with its key in the
+    /// [`crate::leaguestones::LeaguestoneBook`].
+    pub(crate) stone_spots: Vec<(Option<String>, StoneSpot)>,
+    /// The leaguestones on the ground, found the first time they are asked
+    /// for ([`WorldGen::stones`]).
+    pub(crate) stones: OnceLock<Vec<StandingStone>>,
 }
 
 impl WorldGen {
@@ -90,9 +97,12 @@ impl WorldGen {
     pub fn new(seed: u64, file: &WorldFile, maps: WorldMaps) -> WorldGen {
         let maps = maps.with_world(file);
         let stamps = Stamps::of(seed, file, &maps);
+        let roads = RoadNet::of(file);
         WorldGen {
             seed,
-            roads: RoadNet::of(file),
+            stone_spots: stone_spots(file, &roads),
+            stones: OnceLock::new(),
+            roads,
             stamps,
             maps,
             scatter: None,
@@ -106,15 +116,17 @@ impl WorldGen {
         self
     }
 
-    /// One chunk of the generated world: ground, roads, town stamps, and
-    /// props when there is a scatter table.
+    /// One chunk of the generated world: ground, roads, town stamps, props
+    /// when there is a scatter table, and leaguestones.
     pub fn chunk(&self, coord: ChunkCoord) -> Chunk {
-        match &self.scatter {
+        let mut chunk = match &self.scatter {
             Some(table) => {
                 generate_world_chunk(coord, &self.maps, &self.roads, &self.stamps, table)
             }
             None => generate_chunk_stamped(coord, &self.maps, &self.roads, &self.stamps),
-        }
+        };
+        self.stand_stones(&mut chunk);
+        chunk
     }
 
     /// The props `wanted` picks that stand on the cells from `lo` up to and
@@ -142,7 +154,8 @@ impl WorldGen {
                 let prop = table
                     .prop_at(seed, cell, biome, overlay, metres)
                     .filter(|&prop| wanted(prop))?;
-                if is_water(cell, maps) || self.stamps.reserved(cell) {
+                if is_water(cell, maps) || self.stamps.reserved(cell) || self.at_a_stones_foot(cell)
+                {
                     return None;
                 }
                 let coord = cell.chunk();

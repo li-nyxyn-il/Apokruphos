@@ -8,8 +8,8 @@
 //! - **Brushes:** Raise, Lower, Smooth, Flatten and Paint biome, with a
 //!   radius and a hardness. Dragging with the left button is one stroke,
 //!   one undo step. Dragging with the right button pans.
-//! - **Guard:** road and town-stamp cells are left alone unless "Edit roads
-//!   and stamps" is ticked.
+//! - **Guard:** road and town-stamp cells are left alone unless "Edit the
+//!   ground of roads" is ticked.
 //! - **Save** writes each changed chunk's file and removes the files of
 //!   chunks with no edits left. **Bake** writes the height map with the
 //!   edits folded in to `exports/height_combined.png` beside the data
@@ -30,9 +30,9 @@ use bevy_egui::egui;
 use super::ground_preview::{CellGrid, GroundPreview};
 use super::world_view::CLOSE_LEVEL;
 use varif_core::{
-    bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, height_base,
+    bake, clear, clear_preview, edits_file_stem, generate_chunk_stamped, ground_height, height_base,
     map_cell_centre, parse_world_file, read_world_dir, water_changed, Brush, Chunk, ChunkCoord, ClearMode, Dab,
-    Leftover, MapCell, RoadNet, Sculptor, Stamps, TerrainEdits, Water, WorldCell, WorldFile, WorldMaps,
+    Leftover, MapCell, RoadNet, Sculptor, Stamp, StampMode, Stamps, TerrainEdits, Water, WorldCell, WorldFile, WorldMaps,
     CHUNK_SIZE, CLIFF, EDITS_DIR, RAMP, ROAD, STAMP, STEP_METRES, SUB_STEPS, WATER,
 };
 
@@ -82,6 +82,9 @@ pub struct TerrainMode {
     pub preview: GroundPreview,
     /// True when the ground changed since the preview was drawn.
     preview_stale: bool,
+    /// True once the edits are saved, until the towns have taken their copies
+    /// of the ground again.
+    pub just_saved: bool,
 }
 
 impl Default for TerrainMode {
@@ -104,6 +107,7 @@ impl Default for TerrainMode {
             stale: true,
             preview: GroundPreview::default(),
             preview_stale: true,
+            just_saved: false,
         }
     }
 }
@@ -238,12 +242,12 @@ impl Session {
         let roads = RoadNet::of(file);
         if towns {
             let stamps = Stamps::of(self.seed, file, &self.bare);
-            if stamps != *self.stamps {
-                self.stamps = Arc::new(stamps);
-                self.chunks.clear();
-                self.guarded.clear();
-                self.change.everything = true;
+            let touched = towns_changed(&self.stamps, &stamps);
+            self.stamps = Arc::new(stamps);
+            for chunk in &touched {
+                self.guarded.remove(chunk);
             }
+            self.redraw(&touched);
         }
         // The chunks along every road that is new, gone or moved.
         let mut touched = BTreeSet::new();
@@ -274,7 +278,18 @@ impl Session {
         }
     }
 
-    /// True when a cell is a road or town-stamp cell, which the guard keeps.
+    /// The ground as a save leaves it on the disk: its height and whether a
+    /// river or lake is on it, by cell, with the terrain edits that are saved
+    /// and the water of `file`. For the towns' copies of it.
+    pub fn saved_ground(&self, file: &WorldFile) -> impl Fn(WorldCell) -> (i16, bool) {
+        let maps = self.bare.clone().with_edits(self.saved.clone());
+        let maps = maps.with_water(&file.water);
+        let seed = self.seed;
+        move |cell| (ground_height(seed, cell, &maps), maps.water.wet(cell, 0))
+    }
+
+    /// True when a cell is a road's, or a town's that has heights of its own,
+    /// which the guard keeps.
     pub fn guarded(&mut self, cell: WorldCell) -> bool {
         let coord = cell.chunk();
         let (bare, roads, stamps) = (&self.bare, &self.roads, &self.stamps);
@@ -282,7 +297,12 @@ impl Session {
             let chunk = generate_chunk_stamped(coord, bare, roads, stamps);
             (0..CHUNK_SIZE as u32)
                 .flat_map(|y| (0..CHUNK_SIZE as u32).map(move |x| (x, y)))
-                .map(|(x, y)| chunk.flags(x, y) & (ROAD | STAMP) != 0)
+                .map(|(x, y)| {
+                    let flags = chunk.flags(x, y);
+                    let town = || stamps.footprint(coord.cell(x, y));
+                    let own = |town: &Stamp| town.mode != StampMode::Ground;
+                    flags & ROAD != 0 || (flags & STAMP != 0 && town().is_some_and(own))
+                })
                 .collect()
         });
         let (x, y) = cell.in_chunk();
@@ -430,6 +450,49 @@ impl Session {
     }
 }
 
+/// The chunks where one set of towns differs from another.
+fn towns_changed<'a>(before: &'a Stamps, after: &'a Stamps) -> Vec<ChunkCoord> {
+    let mut chunks = BTreeSet::new();
+    let mut towns: Vec<&str> = Vec::new();
+    for stamp in before.stamps.iter().chain(&after.stamps) {
+        if towns.contains(&&*stamp.place) {
+            continue;
+        }
+        towns.push(&stamp.place);
+        let of = |stamps: &'a Stamps| stamps.stamps.iter().find(|s| s.place == stamp.place);
+        let (was, is) = (of(before), of(after));
+        if was == is {
+            continue;
+        }
+        fn what(town: Option<&Stamp>, cell: WorldCell) -> impl PartialEq + use<'_> {
+            let town = town?;
+            let lot = town.house_lot(cell);
+            Some((town.cell(cell, || 0), lot.map(|lot| town.building(lot))))
+        }
+        for town in [was, is].into_iter().flatten() {
+            let (low, high) = town.reserved_bounds();
+            let (first, last) = (low.chunk(), high.chunk());
+            for cy in first.y..=last.y {
+                for cx in first.x..=last.x {
+                    let chunk = ChunkCoord::new(cx, cy);
+                    let side = 0..CHUNK_SIZE as u32;
+                    let differs = !chunks.contains(&chunk)
+                        && side.clone().any(|y| {
+                            side.clone().any(|x| {
+                                let cell = chunk.cell(x, y);
+                                what(was, cell) != what(is, cell)
+                            })
+                        });
+                    if differs {
+                        chunks.insert(chunk);
+                    }
+                }
+            }
+        }
+    }
+    chunks.into_iter().collect()
+}
+
 fn base_of(maps_dir: &Path) -> Result<String, String> {
     let path = maps_dir.join(varif_core::maps::HEIGHT_PNG);
     std::fs::read(&path)
@@ -562,7 +625,7 @@ pub fn brush_controls(ui: &mut egui::Ui, mode: &mut TerrainMode) {
         ui.add(egui::Slider::new(&mut mode.strength, 1..=10).text("Metres a dab"));
     }
     ui.add(egui::Slider::new(&mut mode.hardness, 0..=256).text("Hardness"));
-    ui.checkbox(&mut mode.edit_protected, "Edit roads and stamps");
+    ui.checkbox(&mut mode.edit_protected, "Edit the ground of roads");
 }
 
 /// Undo, Redo and Save, and the round trip to Blender. `region` is the
@@ -590,6 +653,7 @@ pub fn file_controls(
         let save = if session.unsaved() { "Save *" } else { "Save" };
         if ui.button(save).clicked() {
             *status = session.save().unwrap_or_else(|e| e);
+            mode.just_saved = true;
         }
     });
     ui.horizontal(|ui| {
@@ -1025,6 +1089,10 @@ mod tests {
     fn bake_writes_beside_the_data_folder_and_clear_reads_the_maps_again() {
         let (mut s, scratch) = session();
         let centre = sthepenhall().cell(0, 5).offset(-300, 0);
+        let c = centre.chunk();
+        // The towns' own ground is edits too.
+        let others = |s: &Session| s.sculptor.edits().chunks().filter(|(at, _)| *at != c).count();
+        let before = others(&s);
         s.dab(
             Dab {
                 brush: Brush::Lower,
@@ -1038,16 +1106,17 @@ mod tests {
         assert_eq!(path, scratch.join("exports").join("height_combined.png"));
         assert!(path.exists());
         // Nothing was re-exported, so each leftover is the edit itself.
-        let c = centre.chunk();
         let offer = s.clear_offer(c, c).unwrap();
         assert_eq!(offer.counts(), (offer.leftovers.len(), 0));
         s.apply_clear(offer, ClearMode::WithinOneStep);
-        assert!(s.sculptor.edits().is_empty());
+        assert!(s.sculptor.edits().chunk(c).is_none());
+        assert_eq!(others(&s), before);
     }
 
     #[test]
     fn a_drag_on_the_view_is_one_stroke() {
         let (session, _scratch) = session();
+        let before = session.sculptor.edits().clone();
         let mut mode = TerrainMode {
             session: Some(Ok(session)),
             edit_protected: true,
@@ -1094,7 +1163,7 @@ mod tests {
         };
         assert!(session.unsaved());
         assert!(!session.undo().is_empty());
-        assert!(session.sculptor.edits().is_empty());
+        assert!(*session.sculptor.edits() == before);
     }
 
     #[test]

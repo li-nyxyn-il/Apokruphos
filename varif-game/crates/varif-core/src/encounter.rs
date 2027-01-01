@@ -147,19 +147,27 @@ impl EncounterTable {
 
     /// As [`EncounterTable::pick`], among the species `fits` allows.
     pub fn pick_among(&self, hour: u8, draw: u64, fits: impl Fn(&MobId) -> bool) -> Option<&MobId> {
-        let about = || {
-            self.entries
-                .iter()
-                .filter(|e| e.about_at(hour) && fits(&e.mob))
-        };
-        let total: u64 = about().map(|e| u64::from(e.weight)).sum();
+        self.pick_weighed(hour, draw, |id| u64::from(fits(id)))
+    }
+
+    /// As [`EncounterTable::pick`], each species' weight as many times over as
+    /// `times` says.
+    pub fn pick_weighed(
+        &self,
+        hour: u8,
+        draw: u64,
+        times: impl Fn(&MobId) -> u64,
+    ) -> Option<&MobId> {
+        let weigh = |e: &EncounterEntry| u64::from(e.weight) * times(&e.mob);
+        let about = || self.entries.iter().filter(|e| e.about_at(hour));
+        let total: u64 = about().map(weigh).sum();
         if total == 0 {
             return None;
         }
         let mut left = draw % total;
         about()
             .find(|e| {
-                let weight = u64::from(e.weight);
+                let weight = weigh(e);
                 if left < weight {
                     true
                 } else {
@@ -190,6 +198,7 @@ const TABLE_FILES: &[(&str, &str)] = tables![
     "shentzlia",
     "upper_shentz",
     "vin_vonelhyl",
+    "yhlgrym_valley",
     "yhlvyn_gorge",
 ];
 

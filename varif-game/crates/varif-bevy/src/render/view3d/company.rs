@@ -2,12 +2,13 @@
 //! who go everywhere with the player walk with them, ride when they ride,
 //! and the rest of the company travels in the wagons.
 //!
-//! - **The trail.** The party leaves a trail behind it ([`Trail`]), and
-//!   everyone keeps their own distance back along it ([`slot`]), so they go
-//!   where it could go, keep up at any pace, and stop when it stops. The
-//!   first two walk beside the player and the rest in two files behind, on
-//!   either side of the camera. Where there is no room beside the trail they
-//!   close in on it.
+//! - **Minds of their own** (Casimir, 31 Dec 2026). Whoever is on their feet
+//!   goes where they like near the party, on the road and in camp
+//!   ([`super::mind`]): this file tells them what is around them.
+//! - **The trail.** The party leaves a trail behind it ([`Trail`]). Whoever
+//!   has lost sight of the party comes after it by that way, and when it goes
+//!   faster than anyone runs ([`FAST`]) they all fall in on it, each at
+//!   their own distance back ([`slot`]), so they keep up at any pace.
 //! - **Setting out.** A trail that starts afresh, after a journey by map or
 //!   a night in camp, is laid out behind the party over open ground
 //!   ([`lie_behind`]). Whoever already has a model near by walks from there.
@@ -20,9 +21,11 @@
 //!   the ground gave them, are out of sight if they go beyond it, and come
 //!   running back to wherever the party is by then ([`Runner`]).
 //! - **In a town** the animals and the wagons are left at the gate.
-//! - **Not drawn** on the strategy map, in a fight, while a journey goes by,
-//!   and in camp, where the company sits by its fires
-//!   ([`super::townsfolk`]).
+//! - **In camp** their seats are the core's
+//!   ([`varif_core::World::camp_seats`]), and they get up from them and come
+//!   back. Captives stay in theirs, which [`super::townsfolk`] sees to.
+//! - **Not drawn** on the strategy map, in a fight by rounds, and while a
+//!   journey goes by.
 //!
 //! This file works out where they are ([`Travellers`]);
 //! [`super::townsfolk`] draws the people, so they can be talked to like
@@ -33,22 +36,23 @@ use std::collections::VecDeque;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::{
-    cell_walkable, cells_join, Errand, ErrandLeg, PersonId, TravelMode, World as VarifWorld,
-    WorldCell, PEOPLE_PER_WAGON,
+    cell_walkable, cells_join, mob, Animal, Errand, ErrandLeg, PersonId, TravelMode,
+    World as VarifWorld, WorldCell, HORSE, PEOPLE_PER_WAGON,
 };
 
-use super::camp::{beast_mesh, open_wagon_mesh};
+use super::camp::open_wagon_mesh;
 use super::ground::{TerrainStream, ViewFocus};
+use super::mind::{Camp, Dice, Mind, Other, Scene};
+use super::mounts::{kind_of, mount_kind, saddle_of, Mounts};
 use super::params::{GroundView, ViewHolders};
 use super::party_model::facing_rotation;
 use super::rig::{feet_height, feet_position, CameraRig};
 use super::surface::SurfaceObjectId;
 use super::terrain::CELL_METRES;
-use super::townsfolk::{spot, Townsperson, Walker, PERSON_ID_BASE};
+use super::townsfolk::{spot, Townsperson, Walker, PERSON_ID_BASE, SEAT_DROP};
+use crate::game::level::ActiveBubble;
 use crate::game::GameWorld;
 
-/// How high a rider's feet are off the ground, in metres.
-pub const SADDLE: f32 = 0.75;
 /// The same for someone sitting in a wagon.
 const WAGON_SEAT: f32 = 0.65;
 
@@ -61,6 +65,17 @@ const NEAR_BY: f64 = 8.0;
 /// How far the party goes while someone takes up most of the way to their
 /// place, in cells.
 const SETTLES_IN: f64 = 1.5;
+/// A party that goes faster than this, in cells a second, is followed along
+/// its trail.
+const FAST: f64 = 5.0;
+/// How long the party's pace is evened out over, in seconds.
+const PACE_SECONDS: f64 = 0.4;
+/// Someone this far from the party, in cells, is given up and joins it anew.
+const LEFT_BEHIND: f64 = 30.0;
+/// How near beasts that attack make everyone close up, in cells.
+const DANGER_NEAR: f64 = 12.0;
+/// How near an animal is worth looking at.
+const WATCHED_FROM: f64 = 20.0;
 /// Whoever is busy at the end of their errand goes to and fro over so many
 /// cells, once in so many seconds.
 const BUSY_CELLS: f64 = 3.0;
@@ -73,6 +88,11 @@ const OX_ASIDE: f64 = 0.24;
 /// How many people, and wagons, are drawn at most.
 const MOST_PEOPLE: usize = 40;
 const MOST_WAGONS: u32 = 6;
+/// How many led animals are drawn, two and two, how far one pair keeps behind
+/// the next, and how far each to its side, in cells.
+const MOST_LED: usize = 8;
+const LED_APART: f64 = 1.9;
+const LED_ASIDE: f64 = 0.75;
 /// Those of the five who stay beside the player when there are seats.
 const AT_THE_PLAYERS_SIDE: usize = 2;
 
@@ -85,14 +105,28 @@ pub(super) struct Place {
     pub heading: f32,
     /// Of their feet, in metres.
     pub height: f32,
+    /// In their seat in the camp.
+    pub seated: bool,
 }
 
 /// Where the company is around the party, this frame.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Travellers {
     pub(super) people: Vec<Place>,
-    /// Whether the player sits on a horse.
+    /// Whether the player rides, and the species they ride.
     pub player_rides: bool,
+    pub(super) mount: Option<&'static str>,
+    /// The party's animals that nobody rides, where they walk behind it.
+    pub(super) led: Vec<Led>,
+}
+
+/// An animal the party leads.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Led {
+    pub name: String,
+    /// Its species.
+    pub kind: &'static str,
+    pub at: (WorldCell, Vec2),
 }
 
 impl Travellers {
@@ -256,6 +290,21 @@ fn lie_behind(here: DVec2, way: DVec2, length: f64, joins: impl Fn(DVec2, DVec2)
     best.1
 }
 
+/// The animals the party leads, for it to go `mounted` or on foot: those that
+/// can be ridden and are not.
+fn led_by(world: &VarifWorld, mounted: bool) -> Vec<&Animal> {
+    let people = world.company_here();
+    let ridden = |animal: &&Animal| {
+        let theirs = |&id: &PersonId| world.mount_of(id).is_some_and(|own| own == *animal);
+        mounted && people.iter().chain(&world.player_id()).any(theirs)
+    };
+    world
+        .party_mounts()
+        .filter(|animal| !ridden(animal))
+        .take(MOST_LED)
+        .collect()
+}
+
 /// Someone on the trail.
 #[derive(Clone, Copy, Debug)]
 struct Member {
@@ -269,11 +318,174 @@ struct Member {
     height: f32,
 }
 
-/// Everyone on the trail, from one frame to the next.
+/// Everyone on their feet, from one frame to the next.
 #[derive(Default)]
 pub(crate) struct March {
     trail: Trail,
+    minds: Vec<Mind>,
+    /// Those on the trail, while the party goes [`FAST`].
     members: Vec<Member>,
+    led: Vec<LedAt>,
+    /// How the party moves, evened out, in cells a second.
+    going: DVec2,
+    /// Which way it went last.
+    way: Option<DVec2>,
+}
+
+/// Where an animal that is led was last drawn, and which way it went.
+struct LedAt {
+    name: String,
+    at: DVec2,
+    way: DVec2,
+}
+
+impl March {
+    /// The party is at `to` after so many `seconds`. How far it went.
+    fn party_goes(&mut self, to: DVec2, seconds: f64) -> f64 {
+        let from = self.trail.head().unwrap_or(to);
+        let step = self.trail.go(to);
+        if seconds > 0.0 {
+            let share = 1.0 - (-seconds / PACE_SECONDS).exp();
+            self.going += ((to - from) / seconds - self.going) * share;
+        }
+        if self.going.length() > 0.2 {
+            // Nobody swings round the party when it only turns on the spot.
+            let share = 1.0 - (-seconds / 1.5).exp();
+            let last = self.way.unwrap_or(self.going.normalize());
+            self.way = Some(last.lerp(self.going.normalize(), share).normalize_or(last));
+        }
+        step
+    }
+
+    fn is_fast(&self) -> bool {
+        let falls_out = if self.members.is_empty() { 1.0 } else { 0.8 };
+        self.going.length() > FAST * falls_out
+    }
+
+    fn mind_of(&mut self, id: PersonId, new: impl FnOnce() -> Mind) -> Mind {
+        let known = self.minds.iter().position(|mind| mind.id == id);
+        known.map_or_else(new, |index| self.minds.swap_remove(index))
+    }
+
+    /// Lets everyone in `people`, each with where the party is for them, live
+    /// through `seconds`.
+    fn live(&mut self, people: Vec<(Mind, DVec2)>, around: &Around, seconds: f64) {
+        let others: Vec<Other> = { people.iter() }
+            .map(|(mind, _)| Other {
+                id: mind.id,
+                at: mind.at,
+                going: mind.going,
+                free: mind.is_free(),
+            })
+            .collect();
+        let way = self.way.unwrap_or(around.looks);
+        let (trail, going) = (&self.trail, self.going);
+        let joins = |a: DVec2, b: DVec2| around.joins(a, b);
+        let sight = |from: DVec2, dice: &mut Dice| around.sight(from, dice);
+        let lives = |(index, (mut mind, centre)): (usize, (Mind, DVec2))| {
+            let others = [&others[..index], &others[index + 1..]].concat();
+            let back = around.party.distance(centre);
+            let after = |from: DVec2| {
+                // The newest of the party's way that they can walk straight to.
+                let steps = 0..=trail.length().max(back) as u32;
+                let mut points = steps.map(|i| trail.at(back + f64::from(i)));
+                points.find(|&at| joins(from, at)).unwrap_or(centre)
+            };
+            let scene = Scene {
+                party: around.party,
+                centre,
+                going,
+                way,
+                looks: around.looks,
+                talks_to: around.talks_to,
+                danger: around.danger,
+                mounted: around.mounted,
+                others: &others,
+                wagons: around.wagons,
+                camp: around.camp.as_ref(),
+                joins: &joins,
+                sight: &sight,
+                after: &after,
+            };
+            if !around.halted {
+                mind.live(&scene, seconds);
+            }
+            mind
+        };
+        self.minds = people.into_iter().enumerate().map(lives).collect();
+    }
+}
+
+/// What everyone on their feet has around them.
+struct Around<'a> {
+    footing: Footing<'a>,
+    party: DVec2,
+    looks: DVec2,
+    talks_to: Option<PersonId>,
+    /// The nearest beast that attacks, when it is near.
+    danger: Option<DVec2>,
+    /// Animals that do not.
+    animals: Vec<DVec2>,
+    mounted: bool,
+    /// Those who do not fight keep still while others do.
+    halted: bool,
+    wagons: &'a [DVec2],
+    camp: Option<Camp>,
+    /// What stands in the camp.
+    solid: Vec<WorldCell>,
+}
+
+impl Around<'_> {
+    fn joins(&self, a: DVec2, b: DVec2) -> bool {
+        let there = on_cells(b).0;
+        let into = self.solid.contains(&there) && on_cells(a).0 != there;
+        !into && self.footing.joins(a, b)
+    }
+
+    /// Something to look at near `from`: an animal in sight, or what grows
+    /// or stands there, which one goes up to.
+    fn sight(&self, from: DVec2, dice: &mut Dice) -> Option<(DVec2, bool)> {
+        let near = |at: &&DVec2| at.distance(from) < WATCHED_FROM;
+        let animals: Vec<DVec2> = self.animals.iter().filter(near).copied().collect();
+        if let Some(&animal) = dice.pick(&animals) {
+            return Some((animal, false));
+        }
+        (0..12).find_map(|_| {
+            let turn = dice.between(0.0, std::f64::consts::TAU);
+            let at = from + DVec2::from_angle(turn) * dice.between(1.0, 6.0);
+            let cell = on_cells(at).0;
+            let chunk = self.footing.0.streamer.chunk(cell.chunk())?;
+            let (x, y) = cell.in_chunk();
+            chunk.prop(x, y)?;
+            Some((flat(cell, Vec2::ZERO), true))
+        })
+    }
+}
+
+/// The camp as those in it see it, and what stands in it.
+fn camp_of(world: &VarifWorld) -> Option<(Camp, Vec<WorldCell>)> {
+    let layout = world.camp.as_ref().filter(|_| world.camped)?;
+    let middle = |cell: WorldCell| flat(cell, Vec2::ZERO);
+    let fires: Vec<DVec2> = layout.fires.iter().map(|fire| middle(fire.at)).collect();
+    let hearth = *fires.first()?;
+    let chores = layout.beasts.iter().chain(&layout.bedrolls);
+    let chores = chores.chain(layout.supplies.as_ref());
+    let chores: Vec<DVec2> = chores.map(|&cell| middle(cell)).collect();
+    let far = chores.iter().chain(&fires).map(|at| at.distance(hearth));
+    let reach = far.fold(5.0, f64::max) + 2.0;
+    let seats = world.camp_seats().into_iter();
+    let seats = seats.map(|seat| (seat.person, middle(seat.at), middle(seat.fire)));
+    let work = world.party_ids().into_iter();
+    let work = work.filter_map(|id| Some((id, world.person(id)?.camp_job?)));
+    let camp = Camp {
+        seats: seats.collect(),
+        chores,
+        work: work.collect(),
+        reach,
+        late: !(5..21).contains(&world.hour),
+        fires,
+    };
+    Some((camp, layout.solid().collect()))
 }
 
 /// Someone out on an errand, as they were last drawn.
@@ -384,7 +596,10 @@ fn company_of(world: &VarifWorld) -> (Vec<PersonId>, Vec<PersonId>) {
 /// An animal or a wagon, counted from the head of the trail.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Train {
-    Horse(usize),
+    /// Under one of the company, and its species.
+    Horse(usize, &'static str),
+    /// One that is led.
+    Led(usize, &'static str),
     Ox(usize),
     Wagon(usize),
 }
@@ -398,22 +613,22 @@ pub(crate) fn move_the_company(
     lapse: Option<Res<super::time_lapse::TimeLapse>>,
     (game, rig): (Option<Res<GameWorld>>, Option<Res<CameraRig>>),
     mut meshes: ResMut<Assets<Mesh>>,
-    mut made: Local<Option<[Handle<Mesh>; 2]>>,
+    (mut made, mut mounts): (Local<Option<Handle<Mesh>>>, Local<Mounts>),
     (mut march, mut runners): (Local<March>, Local<Runners>),
     time: Res<Time>,
-    mut travellers: ResMut<Travellers>,
+    (mut travellers, bubble): (ResMut<Travellers>, Option<Res<ActiveBubble>>),
     models: Query<(&Townsperson, &Walker)>,
     mut train: Query<(Entity, &Train, &mut Transform)>,
 ) {
     let mut wanted: Vec<(Train, Transform)> = Vec::new();
     travellers.people.clear();
     travellers.player_rides = false;
+    travellers.led.clear();
     let world = game.as_ref().map(|game| &game.0);
     let elsewhere = holders.strategy.is_some_and(|s| s.active)
         || holders.tactical.is_some_and(|view| view.engaged())
         || lapse.is_some_and(|lapse| lapse.is_moving());
-    if world.is_none_or(|world| world.camp.is_some()) {
-        // They get up from where they sat.
+    if world.is_none() {
         *march = March::default();
     }
     let seen = world.filter(|world| {
@@ -439,24 +654,29 @@ pub(crate) fn move_the_company(
             .people
             .extend(run.everyone(world, &mut runners, standing));
     }
-    let here = seen.filter(|world| world.camp.is_none());
     if let (Some(world), Some(focus), Some(stream), Some(origin)) = (
-        here,
+        seen,
         view.focus.as_deref(),
         view.stream.as_deref(),
         view.origin.as_deref(),
     ) {
         let footing = Footing(stream);
+        let yaw = rig.map_or(0.0, |rig| f64::from(rig.yaw).to_radians());
+        let looks = DVec2::new(yaw.sin(), -yaw.cos());
         let in_town = !world.away() && world.party_cell().is_some();
-        let mounted = !in_town && world.travel_mode == TravelMode::Horse;
+        let camp = camp_of(world);
+        let in_camp = camp.is_some();
+        let mounted = !in_town && !in_camp && world.travel_mode == TravelMode::Horse;
         let (five, rest) = company_of(world);
         let wagons = match world.ride {
-            _ if in_town => 0,
+            _ if in_town || in_camp => 0,
             Some(_) => world.company().people.div_ceil(PEOPLE_PER_WAGON),
             None => world.wagons_driven(),
         }
         .min(MOST_WAGONS);
         travellers.player_rides = mounted;
+        let player = world.player_id();
+        travellers.mount = player.map(|id| mount_kind(world, id));
 
         let (front, behind, sit) = seated(&five, &rest, wagons);
         let end_of_front = front
@@ -478,7 +698,13 @@ pub(crate) fn move_the_company(
         });
         let slots: Vec<(PersonId, (f64, f64))> = fronts.chain(behinds).collect();
         let longest = slots.iter().map(|(_, slot)| slot.0);
-        let length = longest.fold(end_of_train, f64::max) + 2.0;
+        let last = longest.fold(end_of_train, f64::max);
+        let led = if in_town || world.ride.is_some() {
+            Vec::new()
+        } else {
+            led_by(world, mounted)
+        };
+        let length = last + LED_APART * led.len().div_ceil(2) as f64 + 2.0;
 
         // The wagons stand where the fight found them.
         let stands = march.trail.head().filter(|_| world.fights_live());
@@ -489,43 +715,171 @@ pub(crate) fn move_the_company(
             .is_none_or(|head| head.distance(party) > JUMP);
         let ready = footing.height(party).is_some();
         if jumped && ready {
-            let yaw = rig.map_or(0.0, |rig| f64::from(rig.yaw).to_radians());
-            let way = DVec2::new(yaw.sin(), -yaw.cos());
-            let end = lie_behind(party, way, length, |a, b| footing.joins(a, b));
+            let end = lie_behind(party, looks, length, |a, b| footing.joins(a, b));
             let steps = (end.distance(party) / POINT_EVERY).ceil().max(1.0);
             march.trail =
                 Trail::through((0..=steps as u32).map(|i| end.lerp(party, f64::from(i) / steps)));
-            march.members.clear();
+            (march.minds, march.members) = Default::default();
+            march.led.clear();
+            (march.going, march.way) = Default::default();
         }
         if ready || !jumped {
-            let step = march.trail.go(party);
-            march.trail.keep(length + 4.0);
-            let March { trail, members } = &mut *march;
-            *members = slots
+            let seconds = time.delta_secs_f64();
+            let step = march.party_goes(party, seconds);
+            march.trail.keep(length.max(LEFT_BEHIND) + 4.0);
+            let fast = march.is_fast() && !in_camp;
+            let seats = camp.iter().flat_map(|(camp, _)| camp.seats.iter());
+            let seats: Vec<(PersonId, DVec2, DVec2)> = seats.copied().collect();
+            let members: Vec<Member> = slots
                 .iter()
                 .map(|&(id, slot)| {
-                    let last = members.iter().find(|member| member.id == id).copied();
-                    march_on(trail, (id, slot), last, step, &footing, standing)
+                    let last = march.members.iter().find(|m| m.id == id).copied();
+                    let stood = march.minds.iter().find(|mind| mind.id == id);
+                    let stood = stood.map(|mind| (mind.at, mind.heading as f32));
+                    let from = |id| stood.or_else(|| standing(id));
+                    march_on(&march.trail, (id, slot), last, step, &footing, from)
                 })
                 .collect();
-            for (index, member) in members.iter().enumerate() {
-                let at = on_cells(member.at);
-                let raised = if mounted { SADDLE } else { 0.0 };
+            let mut people = Vec::new();
+            for member in &members {
+                let back = member.slot.0;
+                let centre = if back > end_of_train && !in_camp {
+                    march.trail.at(end_of_train + 1.0)
+                } else {
+                    party
+                };
+                let new = || {
+                    let from = standing(member.id);
+                    let from = from.filter(|(at, _)| at.distance(centre) < LEFT_BEHIND);
+                    let (at, heading) = from.unwrap_or((member.at, member.heading));
+                    let mut mind = Mind::new(member.id, at, heading.into());
+                    let seat = seats.iter().find(|(who, ..)| *who == member.id);
+                    if let (None, Some(&(_, seat, fire))) = (from, seat) {
+                        mind.sat_down(seat, fire);
+                    }
+                    mind
+                };
+                let mut mind = march.mind_of(member.id, new);
+                if mind.is_lost() || mind.at.distance(centre) > LEFT_BEHIND {
+                    mind = Mind::new(member.id, member.at, member.heading.into());
+                }
+                if fast {
+                    (mind.at, mind.heading) = (member.at, member.heading.into());
+                    (mind.going, mind.seated) = (march.going, false);
+                }
+                people.push((mind, centre));
+            }
+            let wagons: Vec<DVec2> = (0..wagons)
+                .map(|i| march.trail.at(first_wagon + WAGON_LENGTH * f64::from(i)))
+                .collect();
+            if fast {
+                march.members.clone_from(&members);
+                march.minds = people.into_iter().map(|(mind, _)| mind).collect();
+            } else {
+                march.members.clear();
+                let bubble = bubble.as_deref().and_then(|bubble| bubble.0.as_ref());
+                let near = bubble.iter().flat_map(|bubble| &bubble.mobs);
+                let near = near.map(|creature| {
+                    let attacks = mob(&creature.def).is_some_and(|def| def.hostile);
+                    (attacks, flat(creature.cell, Vec2::ZERO))
+                });
+                let (beasts, animals): (Vec<_>, Vec<_>) = near.partition(|(attacks, _)| *attacks);
+                let beasts = beasts.into_iter().map(|(_, at)| at);
+                let danger = beasts
+                    .filter(|at| at.distance(party) < DANGER_NEAR)
+                    .min_by(|a, b| a.distance(party).total_cmp(&b.distance(party)));
+                let (camp, solid) = camp.unzip();
+                let around = Around {
+                    footing: Footing(stream),
+                    party,
+                    looks,
+                    talks_to: world.conversation,
+                    danger,
+                    animals: animals.into_iter().map(|(_, at)| at).collect(),
+                    mounted,
+                    halted: world.fights_live(),
+                    wagons: &wagons,
+                    camp,
+                    solid: solid.unwrap_or_default(),
+                };
+                march.live(people, &around, seconds);
+            }
+            for (index, mind) in march.minds.iter().enumerate() {
+                let at = on_cells(mind.at);
+                let ground = footing.height(mind.at).or_else(|| {
+                    let last = members.iter().find(|member| member.id == mind.id);
+                    last.map(|member| member.height)
+                });
+                let ground = ground.unwrap_or(0.0);
+                let kind = mount_kind(world, mind.id);
+                let raised = match (mounted, mind.seated) {
+                    (true, _) => saddle_of(kind),
+                    (_, true) => -SEAT_DROP,
+                    _ => 0.0,
+                };
+                let heading = mind.heading as f32;
                 travellers.people.push(Place {
-                    id: member.id,
+                    id: mind.id,
                     at,
-                    heading: member.heading,
-                    height: member.height + raised,
+                    heading,
+                    height: ground + raised,
+                    seated: mind.seated,
                 });
                 if mounted {
-                    let foot = feet_position(&spot(at.0, at.1), member.height, *origin);
-                    let turned = facing_rotation(member.heading);
+                    let foot = feet_position(&spot(at.0, at.1), ground, *origin);
+                    let turned = facing_rotation(heading);
                     let horse = Transform::from_translation(foot).with_rotation(turned);
-                    wanted.push((Train::Horse(index), horse));
+                    wanted.push((Train::Horse(index, kind), horse));
                 }
             }
+            let March {
+                trail, led: led_at, ..
+            } = &mut *march;
+            let stood = std::mem::take(led_at);
+            for (index, &animal) in led.iter().enumerate() {
+                let back = last + LED_APART * (1.0 + (index / 2) as f64);
+                let way = trail.way(back);
+                let right = DVec2::new(-way.y, way.x);
+                let side = if index.is_multiple_of(2) { -1.0 } else { 1.0 };
+                let middle = trail.at(back);
+                let beside = middle + right * side * LED_ASIDE;
+                let behind = if footing.joins(middle, beside) {
+                    beside
+                } else {
+                    middle
+                };
+                // It stands while the party is no farther off than it would
+                // walk behind, so that the player can go up to it.
+                let before = stood.iter().find(|led| led.name == animal.name);
+                let (at, way) = match before {
+                    Some(led) if led.at.distance(party) <= back + LED_APART => (led.at, led.way),
+                    Some(led) => {
+                        let nearer = 1.0 - (-3.0 * seconds).exp();
+                        let at = led.at.lerp(behind, nearer);
+                        (at, (behind - led.at).normalize_or(way))
+                    }
+                    None => (behind, way),
+                };
+                let Some(ground) = footing.height(at) else {
+                    continue;
+                };
+                let name = animal.name.clone();
+                led_at.push(LedAt { name, at, way });
+                let at = on_cells(at);
+                let foot = feet_position(&spot(at.0, at.1), ground, *origin);
+                let turned = facing_rotation(heading_of(way));
+                let kind = kind_of(&animal.mob);
+                let stands = Transform::from_translation(foot).with_rotation(turned);
+                wanted.push((Train::Led(index, kind), stands));
+                travellers.led.push(Led {
+                    name: animal.name.clone(),
+                    kind,
+                    at,
+                });
+            }
+            let wagons = wagons.len();
             let mut sitters = sit.iter();
-            for wagon in 0..wagons as usize {
+            for wagon in 0..wagons {
                 let back = first_wagon + WAGON_LENGTH * wagon as f64;
                 let there = back + 1.0 <= trail.length();
                 let middle = trail.at(back);
@@ -554,6 +908,7 @@ pub(crate) fn move_the_company(
                         at: on_cells(at),
                         heading,
                         height: ground + WAGON_SEAT,
+                        seated: false,
                     });
                 }
             }
@@ -572,20 +927,18 @@ pub(crate) fn move_the_company(
         }
     }
     for (thing, transform) in wanted {
-        let [beast, wagon] = made.get_or_insert_with(|| {
-            [
-                beast_mesh(&ground.palette),
-                open_wagon_mesh(&ground.palette),
-            ]
-            .map(|mesh| meshes.add(mesh))
-        });
+        let mut beast = |kind| mounts.mesh(kind, &ground.palette, &mut meshes);
         let (mesh, index) = match thing {
-            Train::Horse(index) => (beast, index),
-            Train::Ox(index) => (beast, 60 + index),
-            Train::Wagon(index) => (wagon, 80 + index),
+            Train::Horse(index, kind) => (beast(kind), index),
+            Train::Led(index, kind) => (beast(kind), 50 + index),
+            Train::Ox(index) => (beast(HORSE), 60 + index),
+            Train::Wagon(index) => {
+                let new = || meshes.add(open_wagon_mesh(&ground.palette));
+                (made.get_or_insert_with(new).clone(), 80 + index)
+            }
         };
         commands.spawn((
-            Mesh3d(mesh.clone()),
+            Mesh3d(mesh),
             MeshMaterial3d(material.0.clone()),
             transform,
             // From the top of the creatures' own, which they seldom reach.
@@ -653,6 +1006,7 @@ impl Run<'_> {
                         at: on_cells(at),
                         heading,
                         height,
+                        seated: false,
                     });
                 }
             }
@@ -697,7 +1051,7 @@ fn march_on(
         Some(last) => Some((last.at, last.heading)),
         None => standing(id),
     };
-    let from = from.filter(|(at, _)| at.distance(base) < NEAR_BY + slot.0);
+    let from = from.filter(|(at, _)| at.distance(base) < 2.0 * NEAR_BY + slot.0);
     let (mut aside, before) = match (last, from) {
         (Some(last), _) if last.slot == slot => (last.aside, Some((last.at, last.heading))),
         (_, Some((at, heading))) => (at - base, Some((at, heading))),

@@ -17,6 +17,7 @@ use bevy::window::PrimaryWindow;
 use super::hud::{BlocksTaps, BUTTON, INK};
 use super::journal::{PageScroll, DIM, PAGE};
 use super::view3d::far::{level_reach, FAR_LEVELS};
+use super::view3d::meadow::GRASS_REACH;
 use super::view3d::stream::VIEW_RADIUS;
 use super::view3d::terrain::CELL_METRES;
 use super::view3d::woods::{WOODS_REACH, WOODS_TILE_METRES};
@@ -65,7 +66,7 @@ fn near_reach(radius: i32) -> f32 {
 type Row = (&'static str, &'static str, Vec<(GraphicsChoice, String)>);
 
 /// The settings on the page, the one that helps a slow machine most first.
-fn rows() -> [Row; 4] {
+fn rows() -> [Row; 5] {
     let far = |level| {
         (
             GraphicsChoice::FarLevels(level),
@@ -84,6 +85,13 @@ fn rows() -> [Row; 4] {
             _ => distance(tiles as f32 * WOODS_TILE_METRES),
         };
         (GraphicsChoice::FarTrees(tiles), words)
+    };
+    let grass = |metres: i32| {
+        let words = match metres {
+            0 => "Off".to_string(),
+            _ => distance(metres as f32),
+        };
+        (GraphicsChoice::Grass(metres), words)
     };
     let shadows = [
         (Shadows::Off, "Off"),
@@ -105,6 +113,11 @@ fn rows() -> [Row; 4] {
             "Far trees",
             "How far out trees are drawn one by one. Past that, woods are painted on the land.",
             [0, 2, 4, WOODS_REACH].map(trees).into(),
+        ),
+        (
+            "Grass",
+            "How far out grass stands up and sways. Shorter is faster.",
+            [0, 20, 40, GRASS_REACH].map(grass).into(),
         ),
         (
             "Shadows",
@@ -489,12 +502,14 @@ mod tests {
             far_levels: 3,
             near_radius: 1,
             far_trees: 2,
+            grass: 20,
             shadows: Shadows::Off,
         };
         let chosen = [
             GraphicsChoice::FarLevels(3),
             GraphicsChoice::NearRadius(1),
             GraphicsChoice::FarTrees(2),
+            GraphicsChoice::Grass(20),
             GraphicsChoice::Shadows(Shadows::Off),
         ]
         .map(HudAction::Choose);

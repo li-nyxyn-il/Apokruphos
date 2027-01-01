@@ -21,7 +21,7 @@ use varif_core::text::person_name;
 use varif_core::trade::{regard_words, DEAL_MINUTES};
 use varif_core::{
     arms, trade_book, Command, EquipSlot, Event, Offer, PersonId, TradeView, World as VarifWorld,
-    HORSE, OX,
+    OX,
 };
 
 use super::hud::{BlocksTaps, BUTTON, INK};
@@ -34,6 +34,9 @@ use crate::input::PageGesture;
 const PAGE_WIDTH: f32 = 900.0;
 /// The narrowest one side gets before the two stack. PLACEHOLDER.
 const SIDE_WIDTH: f32 = 300.0;
+/// What the packs page says in the middle of a fight.
+const FIGHT_NOTE: &str =
+    "The fight waits while you look. You can change what is in your hands, and nothing else.";
 /// A button nothing would come of pressing. PLACEHOLDER.
 const SPENT: Color = Color::srgb(0.12, 0.1, 0.09);
 
@@ -224,19 +227,25 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
     if after > limit {
         weight += " That is too much to set off with.";
     }
+    // In the middle of a fight there is only time for what is in the hands.
+    let fighting = world.fight_goes_on_live();
     let own = || -> Vec<Row> {
-        let animals = world.party_animals(HORSE).chain(world.party_animals(OX));
+        let animals = world.party_mounts().chain(world.party_animals(OX));
         let animals = animals.map(|animal| Row {
             name: animal.name.clone(),
             note: match animal.mob.as_str() {
-                HORSE => "a horse, walks with you".to_string(),
-                _ => "an ox, walks with you".to_string(),
+                OX => "an ox, walks with you".to_string(),
+                _ => format!("a {}, walks with you", animal.mob.name().to_lowercase()),
             },
             item: animal.name.clone(),
-            leave: true,
+            leave: !fighting,
             ..Row::default()
         });
-        let pack = world.party_pack();
+        let mut pack = world.party_pack();
+        if fighting {
+            // What can be taken in hand comes first.
+            pack.sort_by_key(|line| !line.slot.is_some_and(|slot| may_change(world, slot)));
+        }
         pack.into_iter()
             .map(|line| Row {
                 note: if line.story {
@@ -247,9 +256,11 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
                 },
                 name: counted(&line.name, line.count),
                 item: line.name,
-                leave: !line.story,
+                leave: !line.story && !fighting,
                 // Nothing changes hands at a stall but goods.
-                slot: line.slot.filter(|_| open == PackPage::Own),
+                slot: line
+                    .slot
+                    .filter(|slot| open == PackPage::Own && may_change(world, *slot)),
                 ..Row::default()
             })
             .chain(animals)
@@ -261,6 +272,7 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
             title: "Your packs".to_string(),
             notes: [format!("Your purse: {purse} copper."), weight]
                 .into_iter()
+                .chain(fighting.then(|| FIGHT_NOTE.to_string()))
                 .chain(world.stores().lines())
                 .collect(),
             wares: None,
@@ -363,6 +375,11 @@ fn page(world: &VarifWorld, open: PackPage, deal: &Deal) -> Page {
     }
 }
 
+/// Whether what is worn there can be changed now.
+fn may_change(world: &VarifWorld, slot: EquipSlot) -> bool {
+    !world.fight_goes_on_live() || arms::HANDS.contains(&slot)
+}
+
 /// What `who` of the party wears, or the player when they are not in it.
 fn worn(world: &VarifWorld, who: Option<PersonId>) -> Option<Worn> {
     let party = world.party_ids();
@@ -377,7 +394,7 @@ fn worn(world: &VarifWorld, who: Option<PersonId>) -> Option<Worn> {
                 item: item.name.clone(),
                 name: item.name.clone(),
                 note: with_weapon(slot.name().to_string(), item.weapon_words()),
-                slot: Some(slot),
+                slot: Some(slot).filter(|slot| may_change(world, *slot)),
                 ..Row::default()
             })
             .collect(),
@@ -538,6 +555,11 @@ fn press_trade_buttons(
             }
             Some(TradeButton::Leave(item)) => next.leaving = Some(item),
             Some(TradeButton::Wearer(who)) => next.wearer = Some(who),
+            Some(TradeButton::Wear(item, slot)) if game.0.fight_goes_on_live() => {
+                let who = worn(&game.0, next.wearer).map(|worn| worn.who);
+                let change = game.0.take_in_hand(&item, slot, who);
+                commands.write_batch(change.into_iter().map(GameCommand));
+            }
             Some(TradeButton::Wear(item, slot)) => {
                 if let Some(worn) = worn(&game.0, next.wearer) {
                     let who = Some(worn.who);

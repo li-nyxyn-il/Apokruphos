@@ -16,6 +16,10 @@
 //!   Blender never wipes an edit (spec §10.2). `base` records which
 //!   `height.png` the edit was made against, as `sha256:<hex>`; it is for
 //!   people only, and `check-data` warns when it no longer matches.
+//! - **Rows, where much is changed.** A chunk with many changed heights has
+//!   32 `rows` of 32 characters, `.` for a cell with no change, and otherwise
+//!   the change less `lift`, written as a town's heights are
+//!   ([`crate::town`]).
 //! - **Never in a save.** Edits are world data, like the maps. A save game
 //!   holds none of them.
 //!
@@ -31,9 +35,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::maps::BiomeTable;
 use crate::space::{ChunkCoord, WorldCell, CHUNK_SIZE};
+use crate::town::{char_height, height_char};
 
-/// The version of the edits file format this build reads and writes.
-pub const EDITS_FORMAT: u32 = 1;
+/// The version of the edits file format this build writes. It reads 1 too,
+/// which had no `rows`.
+pub const EDITS_FORMAT: u32 = 2;
+
+/// A chunk with more height changes than this is written as rows of
+/// characters, not cell by cell, which would be ten times as long.
+const LISTED_CELLS: usize = 64;
+
+/// The mark for an unedited cell in a row.
+const NO_EDIT: char = '.';
 
 /// Where the edit files sit under a `world` folder.
 pub const EDITS_DIR: &str = "edits/heights";
@@ -97,7 +110,7 @@ impl fmt::Display for EditsError {
 
 impl std::error::Error for EditsError {}
 
-/// The file as written: `(format, chunk, base, cells, biome)`.
+/// The file as written.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct EditsFile {
@@ -107,6 +120,11 @@ struct EditsFile {
     base: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     cells: Vec<CellDelta>,
+    /// The height changes of a whole chunk, less `lift`, in place of `cells`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lift: Option<i16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rows: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     biome: Vec<CellBiome>,
 }
@@ -289,9 +307,9 @@ impl ChunkEdits {
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(text)
             .map_err(|e| fail(e.to_string()))?;
-        if raw.format != EDITS_FORMAT {
+        if !(1..=EDITS_FORMAT).contains(&raw.format) {
             return Err(fail(format!(
-                "format {} is not one this build reads ({EDITS_FORMAT})",
+                "format {} is not one this build reads (1 to {EDITS_FORMAT})",
                 raw.format
             )));
         }
@@ -304,7 +322,7 @@ impl ChunkEdits {
                 edits_file_stem(coord)
             )));
         }
-        if raw.cells.is_empty() && raw.biome.is_empty() {
+        if raw.cells.is_empty() && raw.rows.is_empty() && raw.biome.is_empty() {
             return Err(fail("has no edits; delete the file instead".to_string()));
         }
         let check_cell = |list: &str, x: u8, y: u8, last: Option<(u8, u8)>| {
@@ -334,6 +352,12 @@ impl ChunkEdits {
                 y: c.y,
                 dh: c.dh,
             });
+        }
+        if !raw.rows.is_empty() {
+            if !cells.is_empty() {
+                return Err(fail("has both cells and rows".to_string()));
+            }
+            cells = cells_of_rows(&raw.rows, raw.lift.unwrap_or(0)).map_err(fail)?;
         }
         let mut biome = Vec::with_capacity(raw.biome.len());
         let mut last = None;
@@ -366,15 +390,22 @@ impl ChunkEdits {
     /// The file text of these edits for `coord`, as [`ChunkEdits::parse`]
     /// reads it back.
     pub fn to_text(&self, coord: ChunkCoord) -> String {
+        let rows = (self.cells.len() > LISTED_CELLS)
+            .then(|| rows_of_cells(&self.cells))
+            .flatten();
+        let listed = if rows.is_some() { &[][..] } else { &self.cells };
+        let (lift, rows) = rows.unzip();
         let file = EditsFile {
-            format: EDITS_FORMAT,
+            // A file with no rows is as format 1 had it, and stays so.
+            format: if rows.is_some() { EDITS_FORMAT } else { 1 },
             chunk: ChunkKey {
                 cx: coord.x,
                 cy: coord.y,
             },
             base: self.base.clone(),
-            cells: self
-                .cells
+            lift,
+            rows: rows.unwrap_or_default(),
+            cells: listed
                 .iter()
                 .map(|c| CellDelta {
                     x: c.x,
@@ -422,6 +453,42 @@ impl ChunkEdits {
             .ok()
             .map(|i| self.biome[i].index)
     }
+}
+
+/// The height changes in a file's rows.
+fn cells_of_rows(rows: &[String], lift: i16) -> Result<Vec<HeightEdit>, String> {
+    let side = CHUNK_SIZE as usize;
+    if rows.len() != side {
+        return Err(format!("rows: {} of them, not {side}", rows.len()));
+    }
+    let mut cells = Vec::new();
+    for (y, row) in (0..).zip(rows) {
+        if row.chars().count() != side {
+            return Err(format!("rows: row {y} is not {side} characters long"));
+        }
+        for (x, mark) in (0..).zip(row.chars()).filter(|(_, mark)| *mark != NO_EDIT) {
+            let up = u8::try_from(mark).ok().and_then(char_height);
+            let dh = up.and_then(|up| up.checked_add(lift)).unwrap_or(0);
+            if dh == 0 {
+                return Err(format!("rows: '{mark}' at ({x}, {y}) is no change of height"));
+            }
+            cells.push(HeightEdit { x, y, dh });
+        }
+    }
+    Ok(cells)
+}
+
+/// The rows of a chunk's height changes and their lift, or `None` where they
+/// differ too much for one character each.
+fn rows_of_cells(cells: &[HeightEdit]) -> Option<(i16, Vec<String>)> {
+    let side = CHUNK_SIZE as usize;
+    let lift = cells.iter().map(|cell| cell.dh).min()?;
+    let mut rows = vec![vec![NO_EDIT; side]; side];
+    for cell in cells {
+        let up = cell.dh.checked_sub(lift)?;
+        rows[usize::from(cell.y)][usize::from(cell.x)] = height_char(up)?;
+    }
+    Some((lift, rows.into_iter().map(String::from_iter).collect()))
 }
 
 /// The `base` value for a height map: `sha256:` and the lower-case hex

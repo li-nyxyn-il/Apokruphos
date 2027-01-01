@@ -33,15 +33,15 @@ use bevy::camera::primitives::MeshAabb;
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use varif_core::combat::live::{Doing, CELL};
+use varif_core::combat::ActiveFight;
 use varif_core::combat::{ActorKey, Combatant, Side, Standing};
-use varif_core::{mob, Material, MobId, Season, WorldCell};
+use varif_core::{mob, Material, MobId, Season, World as VarifWorld, WorldCell, HORSE};
 
 use super::arms::{arms_of, pose_of, through, Held, ARROW_HEIGHT, DRAW, HAND};
-use super::camp::beast_mesh;
-use super::company::SADDLE;
 use super::fight_tags::OverHead;
 use super::ground::GroundOrigin;
 use super::look::PointerMode;
+use super::mounts::{mount_kind, saddle_of, Mounts};
 use super::params::{GroundView, MouseAndKeys};
 use super::party_model::{facing_rotation, BODY_HEIGHT, SURFACE_ID_PARTY};
 use super::rig::{feet_height, feet_position, CameraRig, RigMode, RigPose};
@@ -483,17 +483,35 @@ struct Shape {
     tall: f32,
 }
 
+/// What fighters hold, as it is drawn.
+type HeldParts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut HeldShape,
+        &'static mut Mesh3d,
+        &'static mut Transform,
+        &'static mut Visibility,
+    ),
+    Without<ArrowShape>,
+>;
+
 /// The shapes made so far, by whose they are.
 #[derive(Default)]
 pub(crate) struct Shapes {
     bodies: BTreeMap<String, Shape>,
     held: BTreeMap<Held, Handle<Mesh>>,
-    horse: Option<Handle<Mesh>>,
+    mounts: Mounts,
     arrow: Option<Handle<Mesh>>,
     arm: Option<Handle<Mesh>>,
 }
 
 impl Shapes {
+    fn held(&mut self, kind: Held, palette: &Palette, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        let made = || meshes.add(kind.mesh(palette));
+        self.held.entry(kind).or_insert_with(made).clone()
+    }
+
     fn body(
         &mut self,
         side: Side,
@@ -544,6 +562,12 @@ type FighterParts<'w, 's> = Query<
     Without<HeldShape>,
 >;
 
+/// The species fighter `key` rides.
+fn mount_under(active: &ActiveFight, world: &VarifWorld, key: ActorKey) -> &'static str {
+    let rider = active.person_of(key);
+    rider.map_or(HORSE, |id| mount_kind(world, id))
+}
+
 /// Draws everyone in the fight, what they hold and the arrows, each frame
 /// between the last tick and the next.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -561,16 +585,18 @@ pub(crate) fn draw_the_fight(
     mut meshes: ResMut<Assets<Mesh>>,
     mut shapes: Local<Shapes>,
     mut fighters: FighterParts,
-    mut held: Query<(&HeldShape, &mut Transform, &mut Visibility), Without<ArrowShape>>,
+    mut held: HeldParts,
     mut horses: Query<(&HorseShape, &mut Visibility), (Without<HeldShape>, Without<FighterShape>)>,
     arrows: Query<Entity, With<ArrowShape>>,
 ) {
     for arrow in &arrows {
         commands.entity(arrow).despawn();
     }
-    let active = game.as_ref().and_then(|game| game.0.fight.as_ref());
-    let live = active.and_then(|active| Some((active, active.live.as_ref()?)));
-    let (Some((active, live)), Some(skirmish)) = (live, skirmish) else {
+    let live = game.as_ref().and_then(|game| {
+        let active = game.0.fight.as_ref()?;
+        Some((&game.0, active, active.live.as_ref()?))
+    });
+    let (Some((world, active, live)), Some(skirmish)) = (live, skirmish) else {
         for (entity, ..) in &fighters {
             commands.entity(entity).despawn();
         }
@@ -615,7 +641,7 @@ pub(crate) fn draw_the_fight(
         };
         let mut feet = feet_position(&place, last.height, *origin);
         if fighter.ridden().is_some() {
-            feet.y += SADDLE;
+            feet.y += saddle_of(mount_under(active, world, *key));
         }
         let mut rotation = facing_rotation(last.heading);
         let mine = marks.iter().filter(|mark| mark.target == *key);
@@ -668,10 +694,16 @@ pub(crate) fn draw_the_fight(
         };
         shown.set_if_neq(seen);
     }
-    for (HeldShape(key, held), mut transform, mut shown) in &mut held {
+    for (mut shape, mut mesh, mut transform, mut shown) in &mut held {
+        let key = &shape.0;
         let (Some(fighter), Some(body)) = (active.fight.fighter(*key), live.bodies.get(key)) else {
             continue;
         };
+        // They may take up another weapon as the fight goes on.
+        let kind = Held::of(fighter, body).unwrap_or(shape.1);
+        if kind != shape.1 {
+            mesh.0 = shapes.held(kind, &ground.palette, &mut meshes);
+        }
         let eyes = first_person && live.player == Some(*key);
         let doing = if fighter.is_up() {
             body.doing
@@ -679,7 +711,7 @@ pub(crate) fn draw_the_fight(
             Doing::Ready
         };
         let share = if body.keeps_drawn() { 1.0 } else { share };
-        transform.set_if_neq(pose_of(*held, doing, share, eyes));
+        transform.set_if_neq(pose_of(kind, doing, share, eyes));
         // The player sees it in first person, though not themselves.
         // Their hands are full with someone in them.
         let away = live.player == Some(*key) && arms_of(live, share) > 0.0;
@@ -688,6 +720,9 @@ pub(crate) fn draw_the_fight(
         } else {
             Visibility::Visible
         });
+        if kind != shape.1 {
+            shape.1 = kind;
+        }
     }
     for (HorseShape(key), mut shown) in &mut horses {
         let rides = |f: &Combatant| f.ridden().is_some();
@@ -714,16 +749,12 @@ pub(crate) fn draw_the_fight(
         } else {
             PERSON_ID_BASE + n as u16
         };
-        let holds = Held::of(fighter, body).map(|kind| {
-            let mesh = shapes
-                .held
-                .entry(kind)
-                .or_insert_with(|| meshes.add(kind.mesh(&ground.palette)));
-            (kind, mesh.clone())
-        });
+        let holds = Held::of(fighter, body)
+            .map(|kind| (kind, shapes.held(kind, &ground.palette, &mut meshes)));
         let horse = fighter.mount.as_ref().map(|_| {
-            let made = || meshes.add(beast_mesh(&ground.palette));
-            shapes.horse.get_or_insert_with(made).clone()
+            let kind = mount_under(active, world, key);
+            let mesh = shapes.mounts.mesh(kind, &ground.palette, &mut meshes);
+            (mesh, saddle_of(kind))
         });
         commands
             .spawn((
@@ -741,11 +772,11 @@ pub(crate) fn draw_the_fight(
                 Name::new("Fighter"),
             ))
             .with_children(|parent| {
-                if let Some(mesh) = horse {
+                if let Some((mesh, saddle)) = horse {
                     parent.spawn((
                         Mesh3d(mesh),
                         MeshMaterial3d(material.0.clone()),
-                        Transform::from_translation(Vec3::NEG_Y * SADDLE),
+                        Transform::from_translation(Vec3::NEG_Y * saddle),
                         // From the top of the creatures' own.
                         SurfaceObjectId(PERSON_ID_BASE - 1 - n as u16),
                         Visibility::Hidden,
@@ -795,7 +826,8 @@ pub(crate) fn draw_the_fight(
             .fight
             .fighter(by)
             .is_some_and(|f| f.ridden().is_some());
-        let height = height + if rides { SADDLE } else { 0.0 };
+        let saddle = || saddle_of(mount_under(active, world, by));
+        let height = height + if rides { saddle() } else { 0.0 };
         let feet = feet_position(&place, height + ARROW_HEIGHT, *origin);
         commands.spawn((
             Mesh3d(mesh.clone()),

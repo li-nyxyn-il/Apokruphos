@@ -14,6 +14,7 @@ MobDef(
     damage: (3, 8),
     damage_kind: Pierce,
     combat_speed: 20,
+    walk: 13,
     morale: 30,
     size: 2,
     hostile: false,
