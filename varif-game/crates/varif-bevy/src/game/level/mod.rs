@@ -762,7 +762,7 @@ fn ensure_world_ground(
     });
 }
 
-/// Gives the world each drawn road's biomes and the biome map from the
+/// Gives the world each drawn road's biomes, the leaguestones' cells and the biome map from the
 /// generated ground, for the encounter tables on and off the road
 /// ([`varif_core::encounter`]), whenever the world has none (a new or
 /// loaded world: they are not saved).
@@ -770,6 +770,7 @@ fn give_road_biomes(ground: Option<Res<WorldGround>>, mut game: ResMut<GameWorld
     if let (Some(ground), true) = (ground, game.0.road_biomes.is_empty()) {
         game.0
             .set_road_biomes(varif_core::encounter::road_biome_profiles(&ground.gen));
+        game.0.set_stones(ground.gen.stones());
         game.0
             .set_field_biomes(varif_core::encounter::FieldBiomes::of(&ground.gen.maps));
     }

@@ -4,7 +4,8 @@
 //! The data folder (default `data`) holds the world folder `world/`, and
 //! beside it `factions.ron`, `people/` and `map_layout.ron`, as the game reads
 //! them, `trade.ron` for the goods and merchants, `gather.ron` for
-//! what the wild gives, `idles.ron` for what people
+//! what the wild gives, `leaguestones.ron` for the stones and what is carved
+//! on them, `idles.ron` for what people
 //! do in between, `camp/` for the fireside talks,
 //! `mourning.ron` for what the company says of its dead, `gen/npcs.ron` for the NPC
 //! generator and `render/` for the view's light, materials, constellations
@@ -20,12 +21,12 @@ use varif_core::{
     height_base, load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations,
     parse_lighting, parse_materials, parse_models, parse_terrain_textures, parse_world_file,
     quest_warnings, read_factions_file, read_people_dir, read_quests_dir, read_world_dir,
-    road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms, BiomeTable, Climates, GatherBook,
-    IdlePool, MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps,
-    ARMS_FILE, AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR,
-    GATHER_FILE, IDLES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
-    MOURNING_FILE, SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE,
-    WEATHER_FILE,
+    road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms, BiomeTable,
+    Climates, GatherBook, IdlePool, LeaguestoneBook, MourningWords, ScatterTable, TalkPool,
+    TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
+    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, IDLES_FILE, LEAGUESTONES_FILE,
+    LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE, MOURNING_FILE,
+    SCATTER_TABLE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -33,6 +34,9 @@ use varif_core::{
 pub struct Report {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
+    /// What may be meant, or is waiting on other work: printed, and never a
+    /// failure.
+    pub notes: Vec<String>,
 }
 
 impl Report {
@@ -45,7 +49,7 @@ impl Report {
         }
     }
 
-    /// Errors, then warnings, one per line, then a count of each.
+    /// Errors, then warnings, then notes, one per line, then a count of each.
     pub fn text(&self) -> String {
         let mut text = String::new();
         for error in &self.errors {
@@ -53,6 +57,9 @@ impl Report {
         }
         for warning in &self.warnings {
             text.push_str(&format!("warning: {warning}\n"));
+        }
+        for note in &self.notes {
+            text.push_str(&format!("note: {note}\n"));
         }
         text.push_str(&format!(
             "{}, {}.\n",
@@ -177,6 +184,21 @@ pub fn check_data(dir: &Path) -> Report {
             }
         }
     }
+    // The leaguestones with something to read, where the data has them.
+    let mut stones: Option<LeaguestoneBook> = None;
+    let leaguestones = dir.join(LEAGUESTONES_FILE);
+    if leaguestones.exists() {
+        let read = std::fs::read_to_string(&leaguestones).map_err(|e| e.to_string());
+        match read.and_then(|text| LeaguestoneBook::parse(&text)) {
+            Err(error) => report.errors.push(format!("{LEAGUESTONES_FILE}: {error}")),
+            Ok(book) => stones = Some(book),
+        }
+    }
+    if let (Some(book), Some(file)) = (&stones, &file) {
+        let problems = book.problems(file).into_iter();
+        let named = problems.map(|problem| format!("{LEAGUESTONES_FILE}: {problem}"));
+        report.errors.extend(named);
+    }
     // What people do while they stay in one place, where the data has it.
     let idles = dir.join(IDLES_FILE);
     if idles.exists() {
@@ -289,6 +311,11 @@ pub fn check_data(dir: &Path) -> Report {
             Err(error) => report.errors.push(format!("world/maps: {error}")),
             Ok(maps) => {
                 biome_table = Some(maps.table.clone());
+                for key in stones.iter().flat_map(|book| book.strayed(&maps.height)) {
+                    report.notes.push(format!(
+                        "{LEAGUESTONES_FILE}: the ground still rises at the edge of the circle \"{key}\" is looked for in; move `near` to its peak"
+                    ));
+                }
                 // The scatter table (C2 step 32), where the maps have one.
                 if maps_dir.join(SCATTER_TABLE).exists() {
                     if let Err(error) = ScatterTable::read(&maps_dir, &maps.table) {
@@ -861,6 +888,7 @@ mod tests {
         let report = |errors: &[&str], warnings: &[&str]| Report {
             errors: errors.iter().map(|e| e.to_string()).collect(),
             warnings: warnings.iter().map(|w| w.to_string()).collect(),
+            notes: vec!["a note".to_string()],
         };
         for (name, report, strict, code) in [
             ("a warning, plain", report(&[], &["a warning"]), false, 0),
@@ -883,14 +911,15 @@ mod tests {
     }
 
     #[test]
-    fn the_report_lists_errors_then_warnings_then_a_summary() {
+    fn the_report_lists_errors_warnings_and_notes_then_a_summary() {
         let report = Report {
             errors: vec!["broken".to_string()],
             warnings: vec!["odd".to_string()],
+            notes: vec!["meant?".to_string()],
         };
         assert_eq!(
             report.text(),
-            "error: broken\nwarning: odd\n1 error, 1 warning.\n"
+            "error: broken\nwarning: odd\nnote: meant?\n1 error, 1 warning.\n"
         );
     }
 }
