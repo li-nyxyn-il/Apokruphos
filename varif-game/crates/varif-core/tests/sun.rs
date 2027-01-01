@@ -159,9 +159,9 @@ fn the_party_s_latitude_follows_the_map() {
     assert_eq!(old.place(dannon).unwrap().name, "Dannon");
     old.set_map_layout(&layout);
     assert_eq!(at(&mut old, "dannon"), 33_000);
-    // Yhlgrym is 188 map cells (about 280 km) north of Dannon.
+    // Yhlgrym is 202 map cells (about 301 km) north of Dannon.
     let yhlgrym = at(&mut world, "yhlgrym");
-    assert_eq!(yhlgrym, 33_000 + 188 * 1_488 * 1000 / 111_000);
+    assert_eq!(yhlgrym, 33_000 + 202 * 1_488 * 1000 / 111_000);
     let atzhaim = at(&mut world, "atzhaim");
     assert!(atzhaim > yhlgrym, "Atzhaim is further north");
 

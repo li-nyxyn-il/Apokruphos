@@ -108,19 +108,19 @@ fn a_road_laid_by_hand_follows_its_line_and_reads_back() {
     let mut file = parse_world_file(FIRST_LEG).unwrap();
     let at = file.roads.iter().position(|r| r.to == "atzhaim").unwrap();
     let cell = |x, y| WorldCell::new(x, y);
-    // 86 leagues before; 2,400 cells to a league.
+    // 78 leagues before; 2,400 cells to a league.
     let line = [
         cell(900_000, 860_000),
         cell(912_000, 860_000),
         cell(912_000, 872_000),
     ];
     let before = file.roads[at].leaguestones[0].at;
-    let ends = [Some((1226, 1161)), None];
+    let ends = [Some((1245, 1147)), None];
     lay_by_hand(&mut file.roads[at], vec![line[1]], &line, ends);
     let road = &file.roads[at];
     assert_eq!(road.leagues.whole_leagues(), Some(10));
     assert!(road.leaguestones[0].at < before && road.leaguestones[0].at < road.leagues);
-    assert_eq!(road.shape[0], (1226, 1161));
+    assert_eq!(road.shape[0], (1245, 1147));
     let parts = stretches(road).unwrap();
     assert_eq!(parts, vec![line[..2].to_vec(), line[1..].to_vec()]);
     let laid = RoadLine::of(road, &file).unwrap();

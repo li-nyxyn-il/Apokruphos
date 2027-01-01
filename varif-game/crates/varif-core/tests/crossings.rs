@@ -18,7 +18,7 @@ const YHL_ROAD: (&str, &str) = ("yhlgrym", "atzhaim");
 const FALLS_ROAD: (&str, &str) = ("falls", "yhlgrym");
 const HOME_ROAD: (&str, &str) = ("falls", "sthepenhall");
 
-/// A bridge 30 leagues along the 86-league Yhlgrym-Atzhaim road, a bridge one league
+/// A bridge 30 leagues along the 78-league Yhlgrym-Atzhaim road, a bridge one league
 /// out of the falls toward Yhlgrym, and a ford two leagues out of the falls
 /// toward Sthepenhall.
 fn bridged_text() -> String {
@@ -358,10 +358,10 @@ fn check_data_warns_of_dialogue_and_items_that_name_no_crossing() {
 
 // --- NPC trips ----------------------------------------------------------------
 
-const CYCLE: u64 = 146;
+const CYCLE: u64 = 138;
 
 /// Waits for the clock to reach a whole cycle, then gives Iorvyn a cycle of
-/// 86 hours on the 86-league road from Yhlgrym to Atzhaim (a league an hour)
+/// 78 hours on the 78-league road from Yhlgrym to Atzhaim (a league an hour)
 /// and 60 hours at Atzhaim's market. He sets out now.
 fn iorvyn_sets_out(world: &mut World) -> PersonId {
     let left = (CYCLE - world.absolute_hour() % CYCLE) % CYCLE;
@@ -374,7 +374,7 @@ fn iorvyn_sets_out(world: &mut World) -> PersonId {
             schedule: Schedule {
                 spans: vec![
                     Span {
-                        hours: 86,
+                        hours: 78,
                         whereabouts: Whereabouts {
                             place: atzhaim,
                             site: None,
@@ -456,7 +456,7 @@ fn with_nothing_closed_an_npc_is_where_the_schedule_puts_him() {
         Some(on_road(&world, "yhlgrym", "atzhaim", 44))
     );
 
-    wait(&mut world, 43);
+    wait(&mut world, 35);
     assert_eq!(
         world.npc_position(iorvyn),
         Some(NpcPosition::At {
@@ -490,7 +490,7 @@ fn a_bridge_destroyed_ahead_turns_him_back_from_that_moment_only() {
     // by the falls and Sthepenhall is the only one left.
     assert_eq!(
         world.npc_position(iorvyn),
-        Some(on_road(&world, "atzhaim", "yhlgrym", 80))
+        Some(on_road(&world, "atzhaim", "yhlgrym", 72))
     );
     // The past is as it was.
     assert_eq!(
@@ -555,11 +555,11 @@ fn with_no_way_round_he_waits_and_walks_on_when_the_bridge_is_mended() {
         Some(on_road(&world, "yhlgrym", "atzhaim", 15))
     );
 
-    // 71 leagues still to go: he is on the road past his span's end...
-    wait(&mut world, 67);
+    // 63 leagues still to go: he is on the road past his span's end...
+    wait(&mut world, 59);
     assert_eq!(
         world.npc_position(iorvyn),
-        Some(on_road(&world, "yhlgrym", "atzhaim", 82))
+        Some(on_road(&world, "yhlgrym", "atzhaim", 74))
     );
     assert_eq!(world.current_site(iorvyn), None);
 
@@ -636,7 +636,7 @@ fn crossing_closing_at_exact_npc_position_allows_turning_back() {
     let yhlgrym = world.find_place("yhlgrym").unwrap();
     let atzhaim = world.find_place("atzhaim").unwrap();
     // Place the crossing at the exact distance Iorvyn reaches after 10 hours on
-    // the 86-hour Yhlgrym -> Atzhaim leg (10 leagues = 600 walk-minutes).
+    // the 78-hour Yhlgrym -> Atzhaim leg (10 leagues = 600 walk-minutes).
     for c in &mut world.crossings {
         if c.key == "yhl-bridge" {
             c.at = Distance::from_leagues(10);

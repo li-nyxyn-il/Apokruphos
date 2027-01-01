@@ -134,12 +134,14 @@ fn check_data_warns_on_a_long_shape_and_an_end_off_its_place() {
         .iter_mut()
         .find(|r| r.from == "falls" && r.to == "yhlgrym")
         .unwrap();
-    // The falls (1192, 1205) to Yhlgrym (1226, 1161) by way of a long loop.
-    road.shape = vec![(1192, 1205), (1300, 1205), (1226, 1161)];
+    // Only shape-only roads get the length check. Give this one a long loop.
+    road.line.clear();
+    road.nodes.clear();
+    road.shape = vec![(1192, 1205), (1300, 1205), (1245, 1147)];
     let warnings = road_shape_warnings(&file.roads, Some(LAYOUT)).unwrap();
     assert!(warnings.iter().any(|w| matches!(
         w,
-        DataWarning::ShapeLengthDiffers { from, to, leagues_minutes: 900, .. }
+        DataWarning::ShapeLengthDiffers { from, to, leagues_minutes: 1380, .. }
             if from == "falls" && to == "yhlgrym"
     )));
     road_end_moved(&mut file);
@@ -151,7 +153,7 @@ fn check_data_warns_on_a_long_shape_and_an_end_off_its_place() {
     assert_eq!(off.len(), 1, "{warnings:?}");
     assert_eq!(
         off[0].to_string(),
-        "the shape of the road from \"falls\" to \"yhlgrym\" ends at (1227, 1161), but the map layout puts \"yhlgrym\" at (1226, 1161)"
+        "the shape of the road from \"falls\" to \"yhlgrym\" ends at (1246, 1147), but the map layout puts \"yhlgrym\" at (1245, 1147)"
     );
     // With no layout, only the lengths are checked.
     let warnings = road_shape_warnings(&file.roads, None).unwrap();
@@ -166,7 +168,7 @@ fn road_end_moved(file: &mut WorldFile) {
         .iter_mut()
         .find(|r| r.from == "falls" && r.to == "yhlgrym")
         .unwrap();
-    road.shape = vec![(1192, 1205), (1227, 1161)];
+    road.shape = vec![(1192, 1205), (1246, 1147)];
 }
 
 // ---- Simplifying ----
@@ -278,7 +280,7 @@ fn the_strategic_map_image_is_read_as_brightness() {
     assert!(image.on_stroke(MapCell::new(1117, 1303)));
     assert!(!image.on_stroke(MapCell::new(1300, 1200)));
     // The same image gives the same trace.
-    let (a, b) = (MapCell::new(1226, 1161), MapCell::new(1386, 1054));
+    let (a, b) = (MapCell::new(1245, 1147), MapCell::new(1386, 1054));
     assert_eq!(
         trace_drawn_road(&image, a, b),
         trace_drawn_road(&image, a, b)
@@ -293,7 +295,7 @@ fn the_strategic_map_image_is_read_as_brightness() {
 fn the_terrain_draft_finds_a_way_across_the_sculpt() {
     let maps = WorldMaps::read(&data().join("world/maps")).unwrap();
     let falls = MapCell::new(1192, 1205);
-    let yhlgrym = MapCell::new(1226, 1161);
+    let yhlgrym = MapCell::new(1245, 1147);
     let found = draft_on_terrain(&maps, falls, yhlgrym).unwrap();
     assert_eq!(found.points.first(), Some(&falls));
     assert_eq!(found.points.last(), Some(&yhlgrym));

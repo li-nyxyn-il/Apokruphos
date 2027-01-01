@@ -342,7 +342,7 @@ fn people_on_the_road_stand_where_their_schedule_puts_them() {
     let (yhlgrym, atzhaim) = (place(&world, "yhlgrym"), place(&world, "atzhaim"));
     let bren = PersonId(world.people.iter().position(|p| p.key == "bren").unwrap() as u32);
     let length = world.road_between(yhlgrym, atzhaim).unwrap().length;
-    // Bren walks the whole road in 86 hours, then spends a day in Atzhaim.
+    // Bren walks the whole road in 78 hours, then spends a day in Atzhaim.
     let hours = length.walk_minutes() / 60;
     world
         .apply(Command::SetSchedule {

@@ -108,7 +108,7 @@ fn check_fight(maps: &WorldMaps, origin: WorldCell) -> usize {
 fn a_fight_on_the_slice_route_matches_its_ground() {
     // The three towns of the slice route: Atzhaim, Yhlgrym, Sthepenhall.
     let maps = placeholder_maps();
-    for place in [(1386, 1054), (1226, 1161), (1117, 1303)] {
+    for place in [(1386, 1054), (1245, 1147), (1117, 1303)] {
         let centre = map_cell_centre(MapCell::new(place.0, place.1));
         check_fight(
             &maps,
@@ -127,7 +127,7 @@ fn a_fight_on_a_steep_slope_is_walled_along_its_ledges() {
 #[test]
 fn the_same_ground_gives_the_same_fight() {
     let maps = placeholder_maps();
-    let centre = map_cell_centre(MapCell::new(1226, 1161));
+    let centre = map_cell_centre(MapCell::new(1245, 1147));
     let chunks = chunks_under(7, &maps, centre, 16, 16);
     let a = FightGrid::from_ground(centre, 16, 16, &chunks);
     let b = FightGrid::from_ground(centre, 16, 16, &chunks);

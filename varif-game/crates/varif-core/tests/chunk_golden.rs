@@ -19,6 +19,8 @@
 //! the pins at Yhlgrym by their biome alone, with every height as it was, and
 //! what grows gathered into groves, which moved every pin with props but the
 //! piedmont's cells.
+//! Moving Yhlgrym (1 Jan 2027) moved only its centre, gate and town corner.
+//! The lower valley and canyon samples stay on their original chunks.
 
 mod common;
 use varif_core::{
@@ -44,14 +46,14 @@ fn chunk(map_cell: (i32, i32), nudge: (i32, i32)) -> ChunkCoord {
     ChunkCoord::new(c.x + nudge.0, c.y + nudge.1)
 }
 
-/// Sthepenhall, the falls, Yhlgrym, the canyon a little past Yhlgrym, the
+/// Sthepenhall, the falls, Yhlgrym, the lower valley, the
 /// piedmont between Sthepenhall and the falls, Atzhaim's butte, and a chunk
 /// at negative coordinates off the maps, at assorted seeds.
 fn pinned_chunks() -> Vec<(u64, ChunkCoord)> {
     vec![
         (0, chunk((1117, 1303), (0, 0))),
         (1, chunk((1192, 1205), (0, 0))),
-        (192, chunk((1226, 1161), (0, 0))),
+        (192, chunk((1245, 1147), (0, 0))),
         (192, chunk((1228, 1161), (3, -2))),
         (7, chunk((1150, 1250), (0, 0))),
         (u64::MAX, chunk((1386, 1054), (0, 0))),
@@ -114,7 +116,7 @@ const PINNED_EDITED: [u64; 2] = [0x31F0_E9FA_73C7_B36E, 0x3458_E913_9D79_B3E8];
 const PINNED: [u64; 7] = [
     0x7712_437E_5C80_24B4,
     0x005F_DEB3_9712_722A,
-    0xCAB9_4CFF_F81F_6C74,
+    0x484E_D8F7_FFF4_D5E6,
     0xB2A6_7585_9E66_0B15,
     0x5FE1_D008_4E1E_F81B,
     0x3AAF_C6A3_BB33_6DFF,
@@ -132,7 +134,9 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
     let file = parse_world_file(common::FIRST_LEG).unwrap();
     let roads = RoadNet::of(&file);
-    let canyon = roads.line("yhlgrym", "atzhaim").unwrap().points[11];
+    // Anchor the canyon sample independently of how many bends precede it.
+    let canyon = varif_core::WorldCell::new(931082, 843165);
+    assert!(roads.line("yhlgrym", "atzhaim").unwrap().touches(canyon));
     let coords = [
         gate_cell(&file, "sthepenhall", "falls").unwrap().chunk(),
         gate_cell(&file, "yhlgrym", "atzhaim").unwrap().chunk(),
@@ -147,7 +151,7 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 
 const PINNED_ROADS: [u64; 3] = [
     0x2831_12A9_58BD_4894,
-    0xA2DE_2749_D029_A3BC,
+    0xC536_CF4A_288B_E7C8,
     0xF88D_7C8C_97F7_1BA9,
 ];
 
@@ -180,8 +184,8 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_STAMPS: [u64; 6] = [
     0xA8CF_56BE_FD91_53BF,
     0x66A8_EBB0_8B1E_427F,
-    0x8549_936F_A703_97D9,
-    0xB120_AA0E_C958_3A17,
+    0xE394_2FFC_E799_B116,
+    0xEF9F_C5D6_C790_BB47,
     0xCC23_A6EC_97AC_5B63,
     0xCC23_A6EC_97AC_5B63,
 ];
@@ -217,8 +221,8 @@ const PINNED_SCATTER: [u64; 10] = [
     0x7712_437E_5C80_24B4,
     0xCADA_2025_B913_43E2,
     0x695F_11DB_FDEC_3FAA,
-    0x627B_AE62_0932_686C,
-    0xEDFA_6732_856D_A534,
+    0xD829_0903_C5D1_57D9,
+    0x5E58_70DD_1517_5126,
     0x8835_A6F6_56A5_A884,
     0xB443_9A3B_4C35_B015,
     0x5E4C_DDD3_CE4E_D72D,

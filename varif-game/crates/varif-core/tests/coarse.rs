@@ -72,7 +72,7 @@ fn centre(map_cell: (i32, i32)) -> WorldCell {
 }
 
 const ATZHAIM: (i32, i32) = (1386, 1054);
-const YHLGRYM: (i32, i32) = (1226, 1161);
+const YHLGRYM: (i32, i32) = (1245, 1147);
 const STHEPENHALL: (i32, i32) = (1117, 1303);
 
 /// Sixteenths of a step in `metres`.
@@ -275,7 +275,7 @@ fn the_coarse_heights_are_pinned() {
     assert_eq!(fnv1a(&bytes), PINNED);
 }
 
-const PINNED: u64 = 14_277_194_119_111_656_581;
+const PINNED: u64 = 8_057_088_608_804_112_073;
 
 /// FNV-1a, as the chunk digests use it.
 fn fnv1a(bytes: &[u8]) -> u64 {

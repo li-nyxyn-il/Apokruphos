@@ -91,7 +91,7 @@ fn apart(a: WorldCell, b: WorldCell) -> i64 {
     i64::from(a.x - b.x).pow(2) + i64::from(a.y - b.y).pow(2)
 }
 
-/// The groups of a block of chunks around the middle of the road.
+/// The groups ten leagues along the road from Yhlgrym.
 fn groups(world: &mut World, gen: &WorldGen, day: u64, hour: u8) -> Vec<Vec<MobInstance>> {
     on_the_road(world, 600);
     let centre = Bubble::drop_in(world, gen).unwrap().centre;
@@ -129,7 +129,7 @@ fn a_chunk_holds_the_same_group_for_the_same_seed_and_day() {
     }
     assert_eq!(
         fnv1a(format!("{first:?}").as_bytes()),
-        17_941_058_411_148_094_665
+        2_232_370_216_039_760_625
     );
 }
 

@@ -8,10 +8,9 @@
 // on the roads-only map and matched to its name on the City Names map.
 // A place with no entry here is drawn beside one of its neighbours.
 {
-    // ASSUMPTION: Yhlgrym has no name on the map. This puts it on the
-    // unnamed dot on the canyon road a little above the falls, which is
-    // about its 15 leagues from them.
-    "yhlgrym": (1226, 1161),
+    // ASSUMPTION: Yhlgrym has no name on the map. It stands in the valley
+    // below the fork and the canyon of the Yhl (Casimir, 1 Jan 2027).
+    "yhlgrym": (1245, 1147),
     "falls": (1192, 1205),
     "hylhaim": (1354, 1121),
     "heedhaim": (1461, 1042),

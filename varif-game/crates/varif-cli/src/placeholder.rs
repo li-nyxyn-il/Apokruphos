@@ -38,7 +38,7 @@ pub const WHITE_METRES: u32 = 8000;
 /// Where the slice's places stand on the strategic map (`map_layout.ron`).
 pub const STHEPENHALL: (i64, i64) = (1117, 1303);
 pub const FALLS: (i64, i64) = (1192, 1205);
-pub const YHLGRYM: (i64, i64) = (1226, 1161);
+pub const YHLGRYM: (i64, i64) = (1245, 1147);
 pub const ATZHAIM: (i64, i64) = (1386, 1054);
 
 /// Sub-pixel units: 16 to a strategic-map pixel, so the centre of every 2x
