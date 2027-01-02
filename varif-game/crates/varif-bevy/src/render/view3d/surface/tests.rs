@@ -287,6 +287,18 @@ fn distance_calm_is_off_close_up_and_peaks_past_45m() {
     assert!(src.contains("mix(sampled_normal_ts, vec3<f32>(0.0, 0.0, 1.0), calm)"));
 }
 
+/// The ground's textures are read by how much of them a canvas pixel covers.
+/// Read at their full size at every distance, they flicker as the view moves.
+#[test]
+fn the_shader_reads_the_ground_through_its_mipmaps() {
+    let src = SURFACE_SHADER_SOURCE;
+    for kind in ["albedo", "normal", "roughness"] {
+        let call = format!("textureSampleGrad({kind}_textures, {kind}_sampler, ");
+        assert!(src.contains(&call), "{kind}");
+    }
+    assert!(!src.contains("textureSampleLevel("));
+}
+
 /// The shader's water constants are the CPU's.
 #[test]
 fn the_shader_has_the_water_constants() {
