@@ -21,6 +21,8 @@
 //! piedmont's cells.
 //! Moving Yhlgrym (1 Jan 2027) moved only its centre, gate and town corner.
 //! The lower valley and canyon samples stay on their original chunks.
+//! Casimir's 1 Jan 2027 sculpt with the full finer-pass/ranges delta moved
+//! every pin, including the chunk off the maps.
 
 mod common;
 use varif_core::{
@@ -111,16 +113,16 @@ fn edited_chunks_give_the_same_bytes_on_every_target() {
     }
 }
 
-const PINNED_EDITED: [u64; 2] = [0x31F0_E9FA_73C7_B36E, 0x3458_E913_9D79_B3E8];
+const PINNED_EDITED: [u64; 2] = [0xBDAD_B3C9_A406_5D4E, 0x8338_4766_B115_9AE8];
 
 const PINNED: [u64; 7] = [
-    0x7712_437E_5C80_24B4,
-    0x005F_DEB3_9712_722A,
-    0x484E_D8F7_FFF4_D5E6,
-    0xB2A6_7585_9E66_0B15,
-    0x5FE1_D008_4E1E_F81B,
-    0x3AAF_C6A3_BB33_6DFF,
-    0x160C_9936_9D3E_E5DC,
+    0x6A0F_4096_9C51_A6F2,
+    0x29BC_CAEF_7115_7183,
+    0x846B_59D6_9B10_84D5,
+    0x12C2_3CAE_0F67_86A2,
+    0x500F_03A2_6D2B_6B69,
+    0xD705_BFA6_2DEB_F838,
+    0x0C6E_F08D_6807_4FA6,
 ];
 
 /// Chunks with the slice roads laid on them (step 30): the one holding
@@ -128,7 +130,8 @@ const PINNED: [u64; 7] = [
 /// Step 31 changed the first two: a road now leaves its gate straight out
 /// through the town's apron before it turns toward its shape. The canyon
 /// chunk moved with Iyve's temporary biome map v2, and again on 31 Dec 2026,
-/// when the road was wound through its gorge and the ranges rose round it.
+/// when the road was wound through its gorge and the ranges rose round it,
+/// and again when the gorge was raised to fit the 1 Jan 2027 sculpt.
 #[test]
 fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
@@ -150,9 +153,9 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_ROADS: [u64; 3] = [
-    0x2831_12A9_58BD_4894,
-    0xC536_CF4A_288B_E7C8,
-    0xF88D_7C8C_97F7_1BA9,
+    0xF8E0_D51B_3F12_E9F6,
+    0x12E6_C3D9_F33F_F662,
+    0xB34A_C834_62B9_F607,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
@@ -182,12 +185,12 @@ fn pinned_stamped_chunks_give_the_same_bytes_on_every_target() {
 }
 
 const PINNED_STAMPS: [u64; 6] = [
-    0xA8CF_56BE_FD91_53BF,
-    0x66A8_EBB0_8B1E_427F,
-    0xE394_2FFC_E799_B116,
-    0xEF9F_C5D6_C790_BB47,
-    0xCC23_A6EC_97AC_5B63,
-    0xCC23_A6EC_97AC_5B63,
+    0xCF96_6F56_6790_F493,
+    0x8673_8EA7_2A44_10ED,
+    0x0039_F0FE_BFA1_6334,
+    0xA803_7743_0C71_F415,
+    0x3E7B_95B1_EB90_4462,
+    0x3E7B_95B1_EB90_4462,
 ];
 
 /// Chunks with props scattered on them (step 32): for each of the first
@@ -218,13 +221,13 @@ fn pinned_scatter_gives_the_same_props_on_every_target() {
 
 const PINNED_SCATTER: [u64; 10] = [
     0xCB1E_4DF8_3EBC_70AB,
-    0x7712_437E_5C80_24B4,
+    0x6A0F_4096_9C51_A6F2,
     0xCADA_2025_B913_43E2,
-    0x695F_11DB_FDEC_3FAA,
-    0xD829_0903_C5D1_57D9,
-    0x5E58_70DD_1517_5126,
-    0x8835_A6F6_56A5_A884,
-    0xB443_9A3B_4C35_B015,
+    0xF842_DECB_8CCD_1503,
+    0x9B81_70E7_B476_B305,
+    0x1EB9_5A1B_282E_1595,
+    0x7300_52FC_4503_4408,
+    0xE7B4_BAF5_36E1_88E2,
     0x5E4C_DDD3_CE4E_D72D,
-    0x5FE1_D008_4E1E_F81B,
+    0x500F_03A2_6D2B_6B69,
 ];

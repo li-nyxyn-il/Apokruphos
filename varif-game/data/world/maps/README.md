@@ -8,7 +8,7 @@ exported maps go into GitHub. Do not commit `.blend` files.
 
 | File | What it is |
 |---|---|
-| `height.png` / `height.ron` | Casimir's rough first-pass sculpt of the whole world (27 Dec 2026): 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. The stretch from the falls to Atzhaim has a finer pass over it (29 Dec 2026, below), and the mountains between them were reshaped on 31 Dec 2026. |
+| `height.png` / `height.ron` | Casimir's 1 Jan 2027 sculpt of the whole world, with the full height-map delta of the Yhlgrym finer pass (29 Dec 2026) and three ranges (31 Dec 2026) added unfiltered: 16-bit grey, 11,080 x 9,264, scale 4, offset `(0, 0)`, black at sea level. Provenance: Casimir 1 Jan 2027 sculpt + full finer-pass/ranges delta. |
 | `biome.png` / `biome.ron` | **Temporary.** Iyve's full-world biome map v2 (30 Dec 2026) on the same grid, with all 12 regional biomes, and the Yhlgrym valley laid over it. Casimir's painted biome map replaces it. |
 | `biome_table.ron` | The 13 biomes and their map colours. |
 | `scatter.ron` | What grows on each biome, and in what groves and drifts. |
@@ -17,6 +17,32 @@ exported maps go into GitHub. Do not commit `.blend` files.
 
 The slice export (760 x 720, scale 2, offset `(2120, 2000)`) is a regional
 cut of the same sculpt. The game uses the full map.
+
+## Import notes: 1 Jan 2027 sculpt with full finer-pass/ranges delta
+
+The 1 Jan 2027 map is Casimir's Blender re-sculpt plus the full
+height-map delta of the 29 Dec finer pass and the 31 Dec ranges
+(repo `height.png` minus the 27 Dec export), added unfiltered so those
+changes sit on his new heights. The sea mask is unchanged. No land
+pixel is at or below sea level.
+
+The highest point is height pixel `(6568, 2799)` (strategic map px
+`(1642, 700)`), grey 33,902. `white_metres` 23,568 puts it at 12,192 m
+(40,000 ft).
+
+Do not run `finer_pass.py` or `ranges_pass.py` on this file: the full
+delta is already in it. After import, run `survey-water`,
+`valley_biome.py` and `check-data --strict` as below. Do not run
+`placeholder-maps`.
+
+Lake and river levels were raised to fit 1 Jan 2027 sculpt (Casimir).
+Atzch Lake stands at 2,343 m and the lake below the falls at 534 m.
+Each keeps its drawn shore. A basin is carved under each footprint:
+Atzch Lake has a 4 m shelf and is 48 m deep in the middle; the lake
+below the falls has a 3 m shelf and is 14 m deep in the middle. The
+Yhl'vyn falls from 2,342 m to 928 m at the lip, then to 534 m in the
+lake below the falls. The low road's gorge floor was re-derived to that
+river, from 1,907 m at the Atzhaim end to 1,091 m at the Yhlgrym end.
 
 ## Vertical scale: 40,000 feet
 
@@ -32,16 +58,16 @@ value `g` with sea level 0 as
 metres = round(g * white_metres / 65535)
 ```
 
-The rough sculpt does not use the full 16-bit range. On the 27 Dec full
-export the highest pixel is 25,596. Setting `white_metres` to 12,192
-would put that peak at about 4,762 m. The sidecar therefore uses
+The 1 Jan 2027 map does not use the full 16-bit range. The highest pixel
+is 33,902. Setting `white_metres` to 12,192 would put that peak at about
+6,307 m. The sidecar therefore uses
 
 ```
-white_metres = 31,216
+white_metres = 23,568
 ```
 
-which is the integer nearest `12192 * 65535 / 25596` that still rounds
-grey 25,596 to 12,192 m.
+which is the integer nearest `12192 * 65535 / 33902` that still rounds
+grey 33,902 to 12,192 m.
 
 A later export will have its own highest pixel. Keep 40,000 feet like
 this:
@@ -101,9 +127,9 @@ Atzhaim, and the floor of the Great Valley, raised from 585 m to about 930 m
 so that the drawn river runs downhill. The highest pixel and `white_metres`
 did not change.
 
-**The Blender master does not have it.** A new export replaces it, and
-`varif-art/tools/world_map/finer_pass.py` lays the same pass over the new
-`height.png`.
+**The Blender master does not have it.** The 1 Jan 2027 import adds the
+full height-map delta of that pass back onto the new sculpt. Do not run
+`finer_pass.py` on the current `height.png`.
 
 ## The three ranges, the low road's gorge and the buttes
 
@@ -111,9 +137,8 @@ Made on 31 Dec 2026 from Casimir's playtest notes, as a first crack for them
 to refine in Blender. Two parts:
 
 - **In `height.png`:** three ranges northeast of Yhlgrym, each taller than the
-  one before it, and low swells and benches in southern Shentzlia. It changes
-  0.4% of the map. The coast, `white_metres` and the highest point (12,192 m,
-  where it was sculpted) are the same.
+  one before it, and low swells and benches in southern Shentzlia. The 1 Jan
+  2027 import adds that full delta back onto the new sculpt.
 - **In `landforms.ron`:** the low road's gorge from the head of the Yhlgrym
   valley to the Great Valley, and about 2,950 buttes. `roads.ron` has the
   road's line through the gorge and `water.ron` the Yhl'vyn beside it.
@@ -121,7 +146,8 @@ to refine in Blender. Two parts:
 **The Blender master has neither.** A new export replaces the first part and
 keeps the second. To lay the ranges over a new export, run the scripts in
 `varif-art/tools/world_map/` in the order its README gives. To drop a gorge or
-a butte, delete it from `landforms.ron`.
+a butte, delete it from `landforms.ron`. Do not run `ranges_pass.py` on the
+current `height.png`: the ranges delta is already in it.
 
 ## Temporary biome map
 

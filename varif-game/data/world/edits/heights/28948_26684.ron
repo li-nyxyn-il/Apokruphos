@@ -4,7 +4,7 @@
         cx: 28948,
         cy: 26684,
     ),
-    base: "sha256:82836c3ee3a818dacb4b769165777e19bda1446ba81c4fc5ac001b3e6d19d2d7",
+    base: "sha256:74a3e878c83dd2233667ad3e3f83674daccd91b5167e9b67205ee3546ad851fa",
     lift: -1,
     rows: [
         "....0....0..0....000000000000000",
