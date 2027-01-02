@@ -41,10 +41,12 @@ use super::far::FarLevel;
 use super::plants::{mesh_props, PropMeshes, Shows, SmallRange};
 use super::stream::{Job, Streamer};
 use super::surface::{
-    pack_leaf, pack_surface_vertex_textured, surface_material, PixelBase, PixelBaseUniform,
-    SurfaceFinishes, SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
+    pack_leaf, pack_surface_vertex_textured, surface_material, with_under, PixelBase,
+    PixelBaseUniform, SurfaceFinishes, SurfaceLighting, SurfaceMaterial, SurfacePaletteGpu,
 };
-use super::terrain::{mesh_chunk, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT};
+use super::terrain::{
+    mesh_chunk, mesh_water, Setting, TerrainColours, TerrainMesh, CELL_METRES, STEP_HEIGHT,
+};
 use super::terrain_textures::SurfaceTexturesGpu;
 use super::woods::{Stands, WoodsStream, WoodsTile};
 use crate::game::{GameWorld, WorldGeneration};
@@ -143,8 +145,10 @@ pub const SPRINT: f32 = 4.0;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainChunk(pub ChunkCoord);
 
-/// A chunk's ground, what stands on it, and the tiles of small things.
+/// A chunk's ground, its water, what stands on it, and the tiles of small
+/// things.
 type ChunkMeshes = (
+    TerrainMesh,
     TerrainMesh,
     PropMeshes,
     Vec<(Shows, SmallRange, TerrainMesh)>,
@@ -520,7 +524,7 @@ pub(crate) fn stream_terrain(
     let mut i = 0;
     while i < stream.meshing.len() {
         let coord = stream.meshing[i].0;
-        if let Some((mesh, props, small)) = check_ready(&mut stream.meshing[i].1) {
+        if let Some((mesh, water, props, small)) = check_ready(&mut stream.meshing[i].1) {
             drop(stream.meshing.swap_remove(i));
             if stream.streamer.meshed(coord) {
                 let entity = commands
@@ -531,6 +535,14 @@ pub(crate) fn stream_terrain(
                         TerrainChunk(coord),
                     ))
                     .with_children(|chunk| {
+                        if !water.indices.is_empty() {
+                            chunk.spawn((
+                                Mesh3d(meshes.add(to_bevy_mesh(&water, &ground.palette))),
+                                MeshMaterial3d(material.0.clone()),
+                                Transform::default(),
+                                NotShadowCaster,
+                            ));
+                        }
                         for (shows, mesh) in props.parts() {
                             chunk.spawn((
                                 Mesh3d(meshes.add(to_bevy_mesh(mesh, &ground.palette))),
@@ -593,11 +605,14 @@ pub(crate) fn stream_terrain(
                 stream.meshing.push((
                     coord,
                     pool.spawn(async move {
+                        let setting = Setting::of(&neighbourhood, gen.seed, &gen.maps);
                         let mut mesh = mesh_chunk(
                             &neighbourhood,
                             &colours,
                             &super::road_band::RoadBand::near(&gen.roads, coord),
+                            &setting,
                         );
+                        let water = mesh_water(&neighbourhood, &colours, &setting);
                         super::town_kit::add_town_blocks(
                             &gen,
                             coord,
@@ -618,7 +633,7 @@ pub(crate) fn stream_terrain(
                                     )
                                 });
                         let small = props.small_parts();
-                        (mesh, props, small)
+                        (mesh, water, props, small)
                     }),
                 ));
             }
@@ -639,7 +654,11 @@ pub fn to_bevy_mesh(mesh: &TerrainMesh, palette: &Palette) -> Mesh {
         .enumerate()
         .map(|(i, ((&index, &surface_id), &flags))| {
             let tex_layer = mesh.tex_layers.get(i).copied().unwrap_or(0);
-            pack_surface_vertex_textured(palette, index, surface_id, flags, tex_layer)
+            let packed = pack_surface_vertex_textured(palette, index, surface_id, flags, tex_layer);
+            match mesh.unders.get(i).copied().flatten() {
+                Some(under) => with_under(packed, palette, under),
+                None => packed,
+            }
         })
         .collect();
     let mut drawn = Mesh::new(

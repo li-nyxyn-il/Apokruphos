@@ -470,7 +470,9 @@ fn cells_of_rows(rows: &[String], lift: i16) -> Result<Vec<HeightEdit>, String> 
             let up = u8::try_from(mark).ok().and_then(char_height);
             let dh = up.and_then(|up| up.checked_add(lift)).unwrap_or(0);
             if dh == 0 {
-                return Err(format!("rows: '{mark}' at ({x}, {y}) is no change of height"));
+                return Err(format!(
+                    "rows: '{mark}' at ({x}, {y}) is no change of height"
+                ));
             }
             cells.push(HeightEdit { x, y, dh });
         }

@@ -22,8 +22,9 @@ use bevy::prelude::{Color, Mesh};
 use varif_core::chunk::BLOCKED;
 use varif_core::town::TownCell;
 use varif_core::{
-    biome_of, cell_walkable, far_width, generate_chunk_stamped, is_ford, is_water, overlay_of, ChunkCoord,
-    WorldCell, CELLS_PER_MAP_CELL, CHUNK_SIZE, CLIFF, MAP_HEIGHT, MAP_WIDTH, RAMP, STAIRS,
+    biome_of, cell_walkable, far_width, generate_chunk_stamped, is_ford, is_water, overlay_of,
+    ChunkCoord, WorldCell, CELLS_PER_MAP_CELL, CHUNK_SIZE, CLIFF, MAP_HEIGHT, MAP_WIDTH, RAMP,
+    STAIRS,
 };
 
 use super::camera::{ViewCamera, CELL};

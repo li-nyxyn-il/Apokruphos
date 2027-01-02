@@ -96,11 +96,19 @@ fn world_anchored_texels_survive_floating_origin_shifts() {
     let eye_a = Vec3::new(0.0, 5.0, 0.0);
     for i in 0..60 {
         let at_a = Vec3::new(i as f32 * 0.25 - 7.125, 0.0, -(i as f32) * 0.5 - 3.125);
-        let a = water_albedo(&palette, river, at_a, eye_a, origin_a, &lighting, glints);
+        let a = water_albedo(
+            &palette,
+            (river, river),
+            (at_a, 2.0),
+            eye_a,
+            origin_a,
+            &lighting,
+            glints,
+        );
         let b = water_albedo(
             &palette,
-            river,
-            at_a + delta,
+            (river, river),
+            (at_a + delta, 2.0),
             eye_a + delta,
             origin_b,
             &lighting,
@@ -151,8 +159,8 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
                 );
                 let shaded = water_albedo(
                     &palette,
-                    river,
-                    at,
+                    (river, river),
+                    (at, 2.0),
                     eye,
                     origin,
                     &lighting,
@@ -182,8 +190,8 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
                 let at = Vec3::new(i as f32 * 0.25 - 10.0 + 0.125, 0.0, -10.0 - j as f32 * 0.25);
                 if water_albedo(
                     &palette,
-                    river,
-                    at,
+                    (river, river),
+                    (at, 2.0),
                     eye,
                     origin,
                     &side,
@@ -216,8 +224,8 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
                 );
                 water_albedo(
                     &palette,
-                    river,
-                    at,
+                    (river, river),
+                    (at, 2.0),
                     eye,
                     origin,
                     &lighting,
@@ -230,36 +238,130 @@ fn water_glints_on_its_ramp_and_most_on_the_glitter_path() {
     assert_ne!(glints_at(5), glints_at(6));
 }
 
-/// Seen at a grazing angle the water shows the sky: one step lighter.
-#[test]
-fn grazing_water_shows_the_sky() {
+/// The share of a patch of water `depth` deep, `ahead` of an eye `up` metres
+/// over it, that shows the shallow's pale colour.
+fn paleness(depth: f32, ahead: f32, up: f32) -> f32 {
     let palette = Palette::bundled();
-    let (river, _) = water_colours(&palette);
     let lighting = SurfaceLighting::default();
-    let origin = ChunkCoord::new(0, 0);
-    let none = WaterGlints::default();
-    let at = Vec3::new(0.125, 0.0, -40.125);
-    let plain = river;
-    let steep = water_albedo(
-        &palette,
-        river,
-        at,
-        Vec3::new(0.0, 30.0, 0.0),
-        origin,
-        &lighting,
-        none,
-    );
-    let grazing = water_albedo(
-        &palette,
-        river,
-        at,
-        Vec3::new(0.0, 2.0, 0.0),
-        origin,
-        &lighting,
-        none,
-    );
-    assert_eq!(steep, plain);
-    assert_eq!(grazing, palette.shift(plain, 1));
+    let pale = (0..1_600).filter(|i| {
+        let (x, z) = ((i % 40) as f32 * 0.25, (i / 40) as f32 * 0.25);
+        let at = Vec3::new(x - 4.875, 0.0, -ahead - z + 5.125);
+        let (eye, origin) = (Vec3::new(0.0, up, 0.0), ChunkCoord::new(0, 0));
+        let none = WaterGlints::default();
+        water_albedo(&palette, (1, 2), (at, depth), eye, origin, &lighting, none) == 1
+    });
+    pale.count() as f32 / 1_600.0
+}
+
+/// Seen at a grazing angle the water shows the sky, in the shallow's pale
+/// colour. It comes in by degrees: no ring lies on the water round whoever
+/// looks at it.
+#[test]
+fn grazing_water_shows_the_sky_with_no_ring_on_it() {
+    assert!(paleness(3.0, 10.0, 30.0) < 0.05);
+    let far = paleness(3.0, 120.0, 2.0);
+    assert!((far - GRAZING_MOST).abs() < 0.1, "{far}");
+    for up in [1.7, 4.0, 12.0] {
+        let mut last = paleness(3.0, 2.0, up);
+        for ahead in 3..150 {
+            let here = paleness(3.0, ahead as f32, up);
+            assert!((here - last).abs() < 0.2, "{up} m up, {ahead} m off");
+            last = here;
+        }
+    }
+}
+
+/// The deeper the water, the more of its deep colour it shows and the more it
+/// hides: nearly nothing of a foot in 20 cm of it, and everything past 1.5 m.
+#[test]
+fn water_hides_its_bed_the_deeper_it_is() {
+    let look = water_look();
+    assert!(water_hides(look, 0.2) < 0.1);
+    assert!(water_hides(look, 0.7) > 0.2 && water_hides(look, 0.7) < 0.8);
+    assert_eq!(water_hides(look, 1.5), 1.0);
+    assert!(paleness(0.2, 2.0, 30.0) > paleness(0.8, 2.0, 30.0));
+    assert!(paleness(0.8, 2.0, 30.0) > paleness(1.5, 2.0, 30.0));
+    let solid = Vec4::new(look.x, look.y, 1.0, 0.0);
+    assert_eq!(water_hides(solid, 0.1), 1.0);
+}
+
+/// A mix of two grounds shows as much of the second as its share says.
+#[test]
+fn the_pattern_holds_to_its_share() {
+    for sixteenths in 0..=16 {
+        let share = sixteenths as f32 / 16.0;
+        let second = (0..16)
+            .filter(|i| share > bayer(i % 4 - 2, i / 4 - 2))
+            .count();
+        assert_eq!(second, sixteenths);
+    }
+}
+
+/// What a vertex packs beside its own ramp and step comes out as it went in, as
+/// `surface.wesl` and `dither.wesl` take it apart.
+#[test]
+fn a_second_ground_packs_beside_the_first() {
+    let palette = Palette::bundled();
+    for (i, colour) in [0u8, 7, 90, palette.swatches.len() as u8 - 1]
+        .into_iter()
+        .enumerate()
+    {
+        let plain = pack_surface_vertex_textured(&palette, colour, SURFACE_ID_GROUND, 1, 3);
+        let under = Under {
+            colour: 40,
+            layer: 63,
+            share: i as f32 / 3.0,
+        };
+        let packed = with_under(plain, &palette, under);
+        let x = packed[0].round() as u32;
+        assert!(x < 1 << 24, "a float holds it");
+        assert_eq!(x & ((1 << UNDER_SHIFT) - 1), plain[0] as u32);
+        assert_eq!((x >> UNDER_SHIFT) & 0xff, pack_leaf(&palette, 40) as u32);
+        assert_eq!(x >> UNDER_LAYER_SHIFT, 63);
+        let step = (packed[1] + 0.01).floor();
+        assert_eq!(step, plain[1]);
+        assert!(((packed[1] - step) / SHARE_SPAN - under.share).abs() < 1e-5);
+        assert_eq!(packed[2..], plain[2..]);
+    }
+    let ramps = palette.ramps.ramps.len() as u32;
+    assert!(ramps < 1 << UNDER_SHIFT, "{ramps} ramps");
+    assert!(pack_leaf(&palette, palette.swatches.len() as u8 - 1) < 256.0);
+}
+
+/// The shaders' numbers for two grounds and for water are the CPU's.
+#[test]
+fn the_shaders_have_the_grounds_constants() {
+    let dither = include_str!("../dither.wesl");
+    let id = crate::render::view3d::id_pass::SURFACE_ID_SHADER_SOURCE;
+    use crate::render::view3d::terrain::DEPTH_TOLD;
+    for line in [
+        format!("const DEPTH_FROM: f32 = {:?};", DEPTH_TOLD.0),
+        format!("const DEPTH_SPAN: f32 = {:?};", DEPTH_TOLD.1 - DEPTH_TOLD.0),
+        format!("const SHARE_SPAN: f32 = {SHARE_SPAN:?};"),
+    ] {
+        assert!(dither.contains(&line), "{line}");
+    }
+    for source in [SURFACE_SHADER_SOURCE, id] {
+        for line in [
+            format!("const UNDER_SHIFT: u32 = {UNDER_SHIFT}u;"),
+            format!("const FLAG_SOLID: u32 = {SURFACE_FLAG_SOLID}u;"),
+        ] {
+            assert!(source.contains(&line), "{line}");
+        }
+    }
+    for line in [
+        format!("const UNDER_LAYER_SHIFT: u32 = {UNDER_LAYER_SHIFT}u;"),
+        format!("const FLAG_TINT: u32 = {SURFACE_FLAG_TINT}u;"),
+        format!("const FLAG_TINT_UNDER: u32 = {SURFACE_FLAG_TINT_UNDER}u;"),
+        format!("const FLAG_STRATA: u32 = {SURFACE_FLAG_STRATA}u;"),
+        format!("const GRAZING_MOST: f32 = {GRAZING_MOST:?};"),
+        format!(
+            "const GRAZING_SIN: vec2<f32> = vec2<f32>({:?}, {:?});",
+            GRAZING_SIN.0, GRAZING_SIN.1
+        ),
+    ] {
+        assert!(SURFACE_SHADER_SOURCE.contains(&line), "{line}");
+    }
 }
 
 /// Close-up textured ground stays uncalmed; past 45 m the blend is 0.65.
@@ -305,11 +407,7 @@ fn the_shader_has_the_water_constants() {
     let src = SURFACE_SHADER_SOURCE;
     assert!(src.contains(&format!("const WATER_ID: u32 = {SURFACE_ID_WATER}u;")));
     assert!(src.contains(&format!("const GLITTER_BOOST: u32 = {GLITTER_BOOST}u;")));
-    for (name, value) in [
-        ("GRAZING_SIN", GRAZING_SIN),
-        ("GLINT_REACH", GLINT_REACH),
-        ("GLITTER_COS", GLITTER_COS),
-    ] {
+    for (name, value) in [("GLINT_REACH", GLINT_REACH), ("GLITTER_COS", GLITTER_COS)] {
         let line = format!("const {name}: f32 = ");
         let at = src.find(&line).expect(name) + line.len();
         let text = &src[at..];

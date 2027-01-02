@@ -154,6 +154,7 @@ impl Plugin for View3dPlugin {
             .insert_resource(WorldCameraKind::Perspective)
             .init_resource::<WorldGeneration>()
             .init_resource::<SurfaceLighting>()
+            .init_resource::<surface::WaterSeen>()
             .init_resource::<surface::SurfaceFinishes>()
             .init_resource::<models::ModelList>()
             .init_resource::<models::ModelShown>()
@@ -193,6 +194,7 @@ impl Plugin for View3dPlugin {
                 ExtractResourcePlugin::<SurfacePaletteGpu>::default(),
                 ExtractResourcePlugin::<SurfaceTexturesGpu>::default(),
                 ExtractResourcePlugin::<SurfaceLighting>::default(),
+                ExtractResourcePlugin::<surface::WaterSeen>::default(),
                 ExtractResourcePlugin::<lighting::LightingDebug>::default(),
                 ExtractResourcePlugin::<effects::EffectsFrame>::default(),
                 ExtractComponentPlugin::<PixelVistaSurfacePass>::default(),

@@ -127,6 +127,16 @@ pub const VEIL_SUN_GLOW: f32 = 0.9;
 /// How much less haze there is before a cloud overhead than before one as far
 /// off by the horizon. PLACEHOLDER.
 pub const HAZE_IS_LOW: f32 = 0.85;
+/// How much of the way to a surface counts as haze when it stands
+/// [`HAZE_HIGH_UP`] metres over the eye, and [`HAZE_HIGHEST_UP`]: the haze lies
+/// low, so that a great peak shows from far off. PLACEHOLDER.
+pub const HAZE_HIGH: f32 = 0.35;
+pub const HAZE_HIGH_UP: f32 = 6_000.0;
+pub const HAZE_HIGHEST: f32 = 0.2;
+pub const HAZE_HIGHEST_UP: f32 = 10_000.0;
+/// The planet's radius in metres, whose curve sinks what is far off
+/// ([`super::far::PLANET_RADIUS_METRES`]).
+pub const HAZE_PLANET: f32 = 6_371_000.0;
 /// Effect alpha is posterised to this many steps (spec §1.2, Proposed).
 pub const ALPHA_STEPS: f32 = 6.0;
 /// Samples along a ray through each volume.

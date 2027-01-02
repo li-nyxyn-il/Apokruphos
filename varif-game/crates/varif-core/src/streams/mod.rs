@@ -36,7 +36,9 @@ use crate::rng::{derive, DOMAIN_GROUND};
 use crate::road_raster::RoadNet;
 use crate::space::{WorldCell, CHUNK_SIZE};
 use crate::stamp::APRON;
-use crate::water::{edges, far_width, flood_where, inside, off_line, Banks, Near, BANK, SUB, WIDEN};
+use crate::water::{
+    edges, far_width, flood_where, inside, off_line, Banks, Near, BANK, SUB, WIDEN,
+};
 
 mod laid;
 
@@ -53,9 +55,7 @@ pub(crate) const WAYS: [(i32, i32); 8] = [
 ];
 
 /// How wide a stream of each size is, in cells. Size 0 is no stream.
-pub(crate) const WIDTHS: [i32; 16] = [
-    0, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256,
-];
+pub(crate) const WIDTHS: [i32; 16] = [0, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
 
 /// A stream no wider than this is shallow all along. ASSUMPTION: 32 m.
 const WADED: i32 = 16;
@@ -243,6 +243,16 @@ struct Pond {
     /// The corners of the rectangle round it.
     lo: WorldCell,
     hi: WorldCell,
+}
+
+/// What the water near a cell is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lie {
+    /// A stream shallow enough to wade.
+    Waded,
+    Deep,
+    /// A pond.
+    Still,
 }
 
 /// What streams go round: the towns, and the roads, which they cross as
@@ -551,8 +561,10 @@ impl Streams {
             // Reading from a slice leaves it at the start of the next part.
             let mut part = Vec::new();
             let limit = 8 * u64::from(grid.width) * u64::from(grid.height);
-            (ZlibDecoder::new(&mut rest).take(limit).read_to_end(&mut part))
-                .map_err(|_| bad("it is damaged"))?;
+            (ZlibDecoder::new(&mut rest)
+                .take(limit)
+                .read_to_end(&mut part))
+            .map_err(|_| bad("it is damaged"))?;
             parts.push(part.into_iter());
         }
         let short = || bad("it is cut short");
@@ -679,12 +691,24 @@ impl Streams {
     /// deeper.
     pub(crate) fn shallow(&self, cell: WorldCell, maps: &WorldMaps) -> bool {
         let (mut shallow, mut deep) = (false, false);
-        self.near(cell, 0, maps, |at, waded| {
+        self.near(cell, 0, maps, |at, lie| {
             if at.off <= 0 {
-                *(if waded { &mut shallow } else { &mut deep }) = true;
+                *(match lie {
+                    Lie::Waded => &mut shallow,
+                    Lie::Deep | Lie::Still => &mut deep,
+                }) = true;
             }
         });
         shallow && !deep
+    }
+
+    /// True when a cell is in a pond.
+    pub(crate) fn still(&self, cell: WorldCell, maps: &WorldMaps) -> bool {
+        let mut still = false;
+        self.near(cell, 0, maps, |at, lie| {
+            still |= at.off <= 0 && lie == Lie::Still;
+        });
+        still
     }
 
     /// Takes in the streams and ponds near a cell.
@@ -693,14 +717,8 @@ impl Streams {
     }
 
     /// Calls `with` for each piece of a stream and each pond within a bank's
-    /// reach, and whether it is shallow.
-    fn near(
-        &self,
-        cell: WorldCell,
-        least: i32,
-        maps: &WorldMaps,
-        mut with: impl FnMut(Near, bool),
-    ) {
+    /// reach, and what water it is.
+    fn near(&self, cell: WorldCell, least: i32, maps: &WorldMaps, mut with: impl FnMut(Near, Lie)) {
         let Some(laid) = &self.0 else { return };
         let lod = level_of(least);
         let side = CHUNK_SIZE << lod;
@@ -736,7 +754,11 @@ impl Streams {
             let off = off - half - wander() * stray / crate::chunk::SHORE_NOISE;
             if off <= bank {
                 let level = mix(i64::from(a.level) * SUB, i64::from(b.level) * SUB);
-                with(Near { level, off }, *shallow);
+                let lie = match shallow {
+                    true => Lie::Waded,
+                    false => Lie::Deep,
+                };
+                with(Near { level, off }, lie);
             }
         }
         for pond in &tile.ponds {
@@ -754,7 +776,7 @@ impl Streams {
             let off = off - wander() * SUB / crate::chunk::SHORE_NOISE;
             if off <= bank {
                 let level = i64::from(pond.level) * SUB;
-                with(Near { level, off }, false);
+                with(Near { level, off }, Lie::Still);
             }
         }
     }

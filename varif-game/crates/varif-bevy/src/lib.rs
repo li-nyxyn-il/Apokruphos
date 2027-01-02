@@ -17,6 +17,7 @@ mod reason_combo;
 pub mod render;
 pub mod settings;
 pub mod storage;
+pub mod wading;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod window_icon;
 

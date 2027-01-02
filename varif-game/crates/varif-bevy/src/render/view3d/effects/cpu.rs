@@ -539,10 +539,23 @@ impl EffectsCpu {
         (base.lerp(colour, veil.y.clamp(0.0, 1.0)), sources)
     }
 
-    /// Haze over `surface` at `distance` along `dir`, with its [`source`]
-    /// bits (0 when there is none).
-    pub fn haze(&self, surface: Vec3, distance: f32, dir: Vec3) -> (Vec3, u8) {
+    /// How far off a surface `away` along `dir` is as the haze goes.
+    pub fn haze_distance(&self, away: f32, dir: Vec3) -> f32 {
         let u = &self.uniform;
+        if u.haze_amounts.w >= 1.0 && away >= u.haze_bands.w {
+            return away;
+        }
+        let level = away * dir.xz().length();
+        let over = dir.y * away + level * level / (2.0 * HAZE_PLANET);
+        let high = 1.0 + (HAZE_HIGH - 1.0) * smoothstep(0.0, HAZE_HIGH_UP, over);
+        away * (high + (HAZE_HIGHEST - high) * smoothstep(HAZE_HIGH_UP, HAZE_HIGHEST_UP, over))
+    }
+
+    /// Haze over `surface` `away` metres along `dir`, with its [`source`]
+    /// bits (0 when there is none).
+    pub fn haze(&self, surface: Vec3, away: f32, dir: Vec3) -> (Vec3, u8) {
+        let u = &self.uniform;
+        let distance = self.haze_distance(away, dir);
         let band = u
             .haze_bands
             .to_array()

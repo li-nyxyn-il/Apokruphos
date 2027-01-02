@@ -433,7 +433,7 @@ fn is_shallow(cell: WorldCell, maps: &WorldMaps) -> bool {
     !is_sea(cell, maps) && !maps.water.wet(cell, 0) && maps.streams.shallow(cell, maps)
 }
 
-fn is_sea(cell: WorldCell, maps: &WorldMaps) -> bool {
+pub(crate) fn is_sea(cell: WorldCell, maps: &WorldMaps) -> bool {
     painted_sub_steps(cell, maps) + edit_sub_steps(cell, maps) <= 0
 }
 

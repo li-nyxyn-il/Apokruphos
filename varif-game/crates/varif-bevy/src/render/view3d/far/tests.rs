@@ -448,3 +448,92 @@ fn the_ground_under_a_fast_view_is_whole() {
     assert!(over_level(1_500.0, 1.0, 11) > over_level(300.0, 1.0, 11));
     assert_eq!(over_level(5_000.0, 1.0, 4), 4, "no coarser than is drawn");
 }
+
+/// Mountains keep their height however far off they are: at every level the
+/// tallest sample round the highest peak is within a hundredth of it, and no
+/// sample stands over it.
+#[test]
+fn the_highest_peak_keeps_its_height_at_every_level() {
+    let gen = slice_ground();
+    let map = &gen.maps.height;
+    let (mut top, mut at) = (0, (0, 0));
+    for y in 0..map.grid.height {
+        for x in 0..map.grid.width {
+            if map.grey(x, y) > top {
+                (top, at) = (map.grey(x, y), (x, y));
+            }
+        }
+    }
+    let metres = map.metres(at.0, at.1) as f32;
+    let corner = map.grid.pixel_origin(at.0, at.1);
+    let half = map.grid.cells_per_pixel() / 2;
+    let peak = corner.offset(half, half);
+    let cache = Mutex::new(HeightCache::default());
+    for level in 1..=FAR_LEVELS {
+        let s = 1 << level;
+        let mut memo = BTreeMap::new();
+        let round = (-2..=2).flat_map(|dy| (-2..=2).map(move |dx| (dx, dy)));
+        let highest = round
+            .map(|(dx, dy)| {
+                let cell = ((snap(peak.x, s) + dx * s), (snap(peak.y, s) + dy * s));
+                coarse_height(&cache, &mut memo, &gen, level, cell)
+            })
+            .max()
+            .unwrap() as f32
+            / SUB_STEPS as f32
+            * STEP_METRES as f32;
+        assert!(
+            (highest / metres - 1.0).abs() < 0.01,
+            "level {level}: {highest} m of {metres} m"
+        );
+    }
+}
+
+/// Lifting the peaks moves no shore and no water, lowers nothing, and leaves
+/// the floor of a valley between mountains where it was.
+#[test]
+fn lifting_the_peaks_leaves_shores_and_valleys_alone() {
+    let gen = slice_ground();
+    let map = &gen.maps.height;
+    let cache = Mutex::new(HeightCache::default());
+    let level = 9;
+    let s = 1 << level;
+    let cells = map.grid.cells_per_pixel();
+    let first = map.grid.pixel_origin(0, 0);
+    let (wide, high) = (map.grid.width as i32, map.grid.height as i32);
+    let mut memo = BTreeMap::new();
+    let (mut lifted, mut wet) = (0, 0);
+    for j in 0..60 {
+        for i in 0..60 {
+            let on = |v: i32, origin: i32| snap(origin + v * cells, s);
+            let cell = (on(i * (wide / 60), first.x), on(j * (high / 60), first.y));
+            let at = WorldCell::new(cell.0, cell.1);
+            let plain = gen.stamps.height_coarse(at, &gen.maps, level);
+            let drawn = coarse_height(&cache, &mut memo, &gen, level, cell);
+            assert!(drawn >= plain);
+            lifted += i32::from(drawn > plain);
+            if plain <= 0 || gen.maps.wet(at, far_width(level)) {
+                wet += 1;
+                assert_eq!(drawn, plain, "{cell:?}");
+            }
+        }
+    }
+    assert!(lifted > 0 && wet > 0, "{lifted} lifted, {wet} wet");
+
+    // Two ridges of 3,000 m with a floor of 1,000 m between them, in columns.
+    let grid = map.grid;
+    let grey = (0..grid.width * grid.height)
+        .map(|v| match v % grid.width % 20 {
+            8..=12 => HeightMap::grey_for(0, 8_000, 1_000),
+            _ => HeightMap::grey_for(0, 8_000, 3_000),
+        })
+        .collect();
+    let map = HeightMap::new(grid, 0, 8_000, grey);
+    let peaks = Peaks::of(&map);
+    let floor = map
+        .grid
+        .pixel_origin(1_010, 1_000)
+        .offset(cells / 2, cells / 2);
+    let here = 1_000 * SUB_STEPS / STEP_METRES as i32;
+    assert_eq!(peaks.lift(&map, floor, 8 * cells, here), here);
+}

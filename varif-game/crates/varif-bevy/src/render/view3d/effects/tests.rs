@@ -576,6 +576,11 @@ fn the_shader_holds_every_smoke_and_the_cpus_numbers() {
         ("VEIL_NEAR", VEIL_NEAR),
         ("VEIL_SUN_GLOW", VEIL_SUN_GLOW),
         ("HAZE_IS_LOW", HAZE_IS_LOW),
+        ("HAZE_HIGH", HAZE_HIGH),
+        ("HAZE_HIGH_UP", HAZE_HIGH_UP),
+        ("HAZE_HIGHEST", HAZE_HIGHEST),
+        ("HAZE_HIGHEST_UP", HAZE_HIGHEST_UP),
+        ("HAZE_PLANET", HAZE_PLANET),
     ] {
         let line = format!("const {name}: f32 = ");
         let at = EFFECTS_SHADER_SOURCE.find(&line).expect(name) + line.len();
@@ -647,6 +652,44 @@ fn haze_comes_in_bands_and_only_far_off() {
     assert_eq!(amounts[0], amounts[1], "one band from 8 to 25 km");
     assert_ne!(amounts[1], amounts[2]);
     assert_ne!(amounts[3], amounts[4]);
+}
+
+/// The haze lies low: a peak of 12 km seen from 111 km off stands out at least
+/// twice as much from the air as the plain at its foot, and as much as it did
+/// before where it is no higher than the eye. A short view still ends in haze.
+#[test]
+fn a_great_peak_stands_out_of_the_haze() {
+    let palette = Palette::bundled();
+    let (mut fx, _) = scene(&palette, 0.0, false);
+    let rock = Vec3::splat(0.1);
+    let far = 111_000.0_f32;
+    let fall = far * far / (2.0 * HAZE_PLANET);
+    let toward = |up: f32| Vec3::new(-far, up - fall, 0.0);
+    let left = |up: f32| {
+        let way = toward(up);
+        let (away, dir) = (way.length(), way.normalize());
+        let (a, _) = fx.haze(rock, away, dir);
+        let (b, _) = fx.haze(rock * 2.0, away, dir);
+        (b - a).length() / rock.length()
+    };
+    let (foot, top) = (left(0.0), left(11_000.0));
+    assert!(
+        top >= 2.0 * foot - 1e-4,
+        "{top} at the top, {foot} at the foot"
+    );
+    let mut last = 0.0;
+    for up in (0..=12).map(|km| km as f32 * 1_000.0) {
+        let eff = 1.0 - fx.haze_distance(toward(up).length(), toward(up).normalize()) / far;
+        assert!(eff >= last - 1e-3, "{up}");
+        last = eff;
+    }
+    assert!((fx.haze_distance(50.0, Vec3::NEG_Y) - 50.0).abs() < 1e-3);
+    (fx.uniform.haze_bands, fx.uniform.haze_amounts) = {
+        let (bands, amounts) = haze_to(HAZE_BANDS, 6);
+        (bands.into(), amounts.into())
+    };
+    let (dir, edge) = (Vec3::new(0.8, 0.6, 0.0), fx.uniform.haze_bands.w);
+    assert_eq!(fx.haze_distance(edge, dir), edge);
 }
 
 /// Only the fire is bright enough to bloom, and the ground hides what is

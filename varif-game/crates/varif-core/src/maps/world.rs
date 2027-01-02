@@ -105,6 +105,24 @@ impl WorldMaps {
         self.water.wet(cell, least) || self.streams.wet(cell, least, self)
     }
 
+    /// What kind of water a cell of water is ([`crate::chunk::is_water`]).
+    /// For views: the rules tell no river from a lake.
+    pub fn water_kind(&self, cell: WorldCell) -> WaterKind {
+        if crate::chunk::is_sea(cell, self) {
+            WaterKind::Sea
+        } else if self.water.still(cell) || self.streams.still(cell, self) {
+            WaterKind::Lake
+        } else {
+            WaterKind::River
+        }
+    }
+
+    /// True when a cell of water that [`WorldMaps::water_kind`] calls a river is
+    /// shallow enough to wade.
+    pub fn waded(&self, cell: WorldCell) -> bool {
+        !self.water.wet(cell, 0) && self.streams.shallow(cell, self)
+    }
+
     /// The ground's height at a cell, in sixteenths of a step, with the water
     /// and its banks: `natural` where there is none near. `laid_back` is how
     /// many cells from the water higher ground is let down to it: [`BANK`],

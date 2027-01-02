@@ -123,6 +123,11 @@ const VEIL_BLEND: f32 = 0.4;
 const VEIL_NEAR: f32 = 0.12;
 const VEIL_SUN_GLOW: f32 = 0.9;
 const HAZE_IS_LOW: f32 = 0.85;
+const HAZE_HIGH: f32 = 0.35;
+const HAZE_HIGH_UP: f32 = 6000.0;
+const HAZE_HIGHEST: f32 = 0.2;
+const HAZE_HIGHEST_UP: f32 = 10000.0;
+const HAZE_PLANET: f32 = 6371000.0;
 
 fn hash_u32(v_in: u32) -> u32 {
     var v = v_in;
@@ -543,9 +548,23 @@ fn veil_over(base: vec3<f32>, veil: vec4<f32>, dir: vec3<f32>) -> vec3<f32> {
     return mix(base, colour, clamp(veil.y, 0.0, 1.0));
 }
 
-// Haze over a surface `distance` metres along `dir`: 4 bands, no dither, each
+// How far off a surface `away` metres along `dir` is as the haze goes, which
+// lies low: the higher it stands over the eye, the less of the way to it is
+// through the haze. The ground at the end of a short view stays hidden.
+fn haze_distance(away: f32, dir: vec3<f32>) -> f32 {
+    if fx.haze_amounts.w >= 1.0 && away >= fx.haze_bands.w {
+        return away;
+    }
+    let level = away * length(dir.xz);
+    let over = dir.y * away + level * level / (2.0 * HAZE_PLANET);
+    let high = mix(1.0, HAZE_HIGH, smoothstep(0.0, HAZE_HIGH_UP, over));
+    return away * mix(high, HAZE_HIGHEST, smoothstep(HAZE_HIGH_UP, HAZE_HIGHEST_UP, over));
+}
+
+// Haze over a surface `away` metres along `dir`: 4 bands, no dither, each
 // nearer the colour of the sky at the horizon.
-fn haze(surface: vec3<f32>, distance: f32, dir: vec3<f32>) -> vec3<f32> {
+fn haze(surface: vec3<f32>, away: f32, dir: vec3<f32>) -> vec3<f32> {
+    let distance = haze_distance(away, dir);
     var band = 0u;
     for (var i = 0u; i < 4u; i = i + 1u) {
         if distance >= fx.haze_bands[i] {

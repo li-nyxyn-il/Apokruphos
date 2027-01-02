@@ -321,8 +321,7 @@ fn wall_walk(gen: &WorldGen) -> Option<Stand> {
                 let length = (0..)
                     .take_while(|n| {
                         let here = cell.offset(way.0 * n, way.1 * n);
-                        is_open(here) == Some(true)
-                            && is_wall(here.offset(right.0, right.1))
+                        is_open(here) == Some(true) && is_wall(here.offset(right.0, right.1))
                     })
                     .count() as i32;
                 if length > best.map_or(0, |(length, _)| length) {

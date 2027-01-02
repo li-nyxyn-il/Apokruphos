@@ -400,28 +400,23 @@ impl TerrainTextureLookup {
         }
     }
 
-    /// The 1-based texture layer for open ground (`0` if unmapped).
-    /// When `steep` is true and no overlay covers the cell, prefers the
-    /// biome's slope texture (e.g. `snow_rock_012` for `vin_vonelhyl`).
-    pub fn ground(&self, biome: Option<usize>, overlay: Option<usize>, steep: bool) -> u8 {
-        if let Some(ov) = overlay.and_then(|i| self.overlays.get(i)).copied() {
-            if ov != 0 {
-                return ov;
-            }
-        }
-        if let Some(b) = biome {
-            if steep {
-                if let Some(&slope) = self.biome_slopes.get(b) {
-                    if slope != 0 {
-                        return slope;
-                    }
-                }
-            }
-            if let Some(&layer) = self.biomes.get(b) {
-                return layer;
-            }
-        }
-        0
+    /// The 1-based texture layer for open ground (`0` if unmapped): its
+    /// overlay's, or else its biome's.
+    pub fn ground(&self, biome: Option<usize>, overlay: Option<usize>) -> u8 {
+        let layer = |layers: &[u8], i: Option<usize>| {
+            let layer = i.and_then(|i| layers.get(i)).copied();
+            layer.filter(|layer| *layer != 0)
+        };
+        layer(&self.overlays, overlay)
+            .or_else(|| layer(&self.biomes, biome))
+            .unwrap_or(0)
+    }
+
+    /// The 1-based texture layer for a biome's rock: its slopes' (e.g.
+    /// `snow_rock_012` for `vin_vonelhyl`), or else any cliff's.
+    pub fn rock(&self, biome: Option<usize>) -> u8 {
+        let slope = biome.and_then(|i| self.biome_slopes.get(i)).copied();
+        slope.filter(|layer| *layer != 0).unwrap_or(self.cliff)
     }
 }
 

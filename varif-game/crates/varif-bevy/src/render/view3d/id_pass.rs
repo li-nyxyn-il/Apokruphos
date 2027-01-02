@@ -34,15 +34,18 @@ use bevy::shader::{Shader, ShaderDefVal};
 use std::path::{Path, PathBuf};
 
 use super::meadow::{GrassMaterial, GrassWind, ATTRIBUTE_BLADE};
-use super::surface::{SurfaceMaterial, SurfaceObjectId};
+use super::surface::{SurfaceMaterial, SurfaceObjectId, WaterSeen};
 use super::targets::{PixelVistaTargets, ID_FORMAT};
 
 /// Embedded path for the surface ID shader.
 pub const SURFACE_ID_SHADER_PATH: &str = "varif_bevy/view3d/surface_id.wesl";
 
 /// The surface ID shader source, with what bends the grass after it.
-pub const SURFACE_ID_SHADER_SOURCE: &str =
-    concat!(include_str!("surface_id.wesl"), include_str!("sway.wesl"));
+pub const SURFACE_ID_SHADER_SOURCE: &str = concat!(
+    include_str!("surface_id.wesl"),
+    include_str!("dither.wesl"),
+    include_str!("sway.wesl")
+);
 
 /// How far the ID pass pulls its depth toward the camera, in units of the
 /// depth buffer's last place, and per unit of depth slope. Reverse-Z, so
@@ -107,6 +110,10 @@ pub(crate) fn build_id_pass(app: &mut App) {
 struct IdViewUniform {
     clip_from_world: Mat4,
     wind: GrassWind,
+    water: Vec4,
+    origin_texels: IVec2,
+    texels_per_metre: f32,
+    _pad: u32,
 }
 
 #[derive(Clone, Copy, ShaderType)]
@@ -299,7 +306,11 @@ struct MeshBuffers<'w> {
 
 fn prepare_surface_id_draws(
     gpu: GpuWriter,
-    (extracted, wind): (Res<ExtractedSurfaceIdMeshes>, Res<GrassWind>),
+    (extracted, wind, water): (
+        Res<ExtractedSurfaceIdMeshes>,
+        Res<GrassWind>,
+        Res<WaterSeen>,
+    ),
     meshes: Res<RenderAssets<RenderMesh>>,
     id: IdPipeline,
     mut pipelines: ResMut<SpecializedMeshPipelines<SurfaceIdPipeline>>,
@@ -324,6 +335,10 @@ fn prepare_surface_id_draws(
         let offset = uniforms.view_uniforms.push(&IdViewUniform {
             clip_from_world,
             wind: *wind,
+            water: water.look,
+            origin_texels: water.origin_texels,
+            texels_per_metre: water.texels_per_metre,
+            _pad: 0,
         });
         uniforms.view_offsets.push((entity, offset));
     }

@@ -205,7 +205,10 @@ pub fn cli_tool_spec(
             "check-data --strict".to_string(),
             vec!["check-data".to_string(), "--strict".to_string(), data],
         ),
-        CliTool::TownGround => ("town-ground".to_string(), vec!["town-ground".to_string(), data]),
+        CliTool::TownGround => (
+            "town-ground".to_string(),
+            vec!["town-ground".to_string(), data],
+        ),
         CliTool::SurveyWater => (
             "survey-water".to_string(),
             vec!["survey-water".to_string(), "--data".to_string(), data],
@@ -572,13 +575,30 @@ mod tests {
         assert_eq!(game.program, "cargo");
         assert_eq!(
             game.args,
-            ["run", "--release", "-p", "varif-bevy", "--", "--view", "3d", "data/world"]
+            [
+                "run",
+                "--release",
+                "-p",
+                "varif-bevy",
+                "--",
+                "--view",
+                "3d",
+                "data/world"
+            ]
         );
 
         let editor = editor_spec(&mode, &settings);
         assert_eq!(
             editor.args,
-            ["run", "--release", "-p", "varif-bevy", "--", "--edit", "data/world"]
+            [
+                "run",
+                "--release",
+                "-p",
+                "varif-bevy",
+                "--",
+                "--edit",
+                "data/world"
+            ]
         );
 
         let cli = interactive_cli_inner_spec(&mode, &settings);
@@ -590,13 +610,31 @@ mod tests {
         let check = cli_tool_spec(&mode, &settings, &CliTool::CheckDataStrict).unwrap();
         assert_eq!(
             check.args,
-            ["run", "--release", "-p", "varif-cli", "--", "check-data", "--strict", "data"]
+            [
+                "run",
+                "--release",
+                "-p",
+                "varif-cli",
+                "--",
+                "check-data",
+                "--strict",
+                "data"
+            ]
         );
 
         let survey = cli_tool_spec(&mode, &settings, &CliTool::SurveyWater).unwrap();
         assert_eq!(
             survey.args,
-            ["run", "--release", "-p", "varif-cli", "--", "survey-water", "--data", "data"]
+            [
+                "run",
+                "--release",
+                "-p",
+                "varif-cli",
+                "--",
+                "survey-water",
+                "--data",
+                "data"
+            ]
         );
 
         let npcs = cli_tool_spec(

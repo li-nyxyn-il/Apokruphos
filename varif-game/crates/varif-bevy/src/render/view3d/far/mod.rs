@@ -17,7 +17,8 @@
 //!   next level's heights and the two share it exactly. Heights come in
 //!   tiles of [`TILE_VERTICES`]² from a [`HeightCache`], an LRU held to
 //!   [`HEIGHT_CACHE_BYTES`], so a level that moves bakes only the tiles it
-//!   has not seen.
+//!   has not seen. A level too coarse for the map's pixels lifts its samples to
+//!   the peaks they would step over ([`peaks`]).
 //! - **Curvature.** Every vertex sinks by d²/2R ([`curvature_drop`]), d
 //!   from a drop origin all levels share (the focus snapped to
 //!   [`DROP_SNAP`] cells). The drop is added before geomorphing, so the
@@ -43,6 +44,10 @@
 //!   round it cover ([`super::woods::Stand`]), and the surface shader paints
 //!   them and their shadows on the ground: no tree is drawn.
 //!
+//! - **Grounds.** As near by ([`super::terrain::paint`]), a quad runs from its
+//!   ground into its region's rock where it is steep, and on the first few levels
+//!   into the shore and the next biome.
+//!
 //! - **Over the country.** While a journey is watched as a time lapse
 //!   ([`super::time_lapse`]) the view outruns the near ground, so the levels
 //!   have no hole then and begin coarser ([`over_frames`]). Each new set is
@@ -55,7 +60,7 @@
 
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_4, SQRT_2, TAU};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy::light::NotShadowCaster;
 use bevy::math::DVec2;
@@ -63,22 +68,28 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 use varif_core::{
-    biome_of, far_water, overlay_of, WorldCell, WorldGen, CHUNK_SIZE, STEP_METRES, SUB_STEPS,
+    biome_of, far_water, far_width, overlay_of, WaterKind, WorldCell, WorldGen, CHUNK_SIZE,
+    STEP_METRES, SUB_STEPS,
 };
 
 use super::ground::{to_bevy_mesh, Ground, GroundOrigin, TerrainMaterial, TerrainStream};
 use super::params::GroundView;
 use super::surface::{
-    SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_SHADE_STEP, SURFACE_ID_GROUND,
-    SURFACE_ID_SKIRT, SURFACE_ID_WATER,
+    SurfaceLighting, PLACEHOLDER_SUN_DIR, SURFACE_FLAG_SHADE_STEP, SURFACE_FLAG_SOLID,
+    SURFACE_ID_GROUND, SURFACE_ID_SKIRT, SURFACE_ID_WATER,
 };
-use super::terrain::{FarVertex, TerrainColours, TerrainMesh, CELL_METRES};
+use super::terrain::paint::{rock_share, Grounds, Paint, Piece, GROUND_NORMAL_Y, ROCK_NORMAL_Y};
+use super::terrain::shore::{nearest, Borders, Shore};
+use super::terrain::{depth_share, FarVertex, TerrainColours, TerrainMesh, Under, CELL_METRES};
 use super::time_lapse::TimeLapse;
 use super::woods::{blooming, Blooming, Stand, Stands};
 use crate::game::GameWorld;
 use crate::settings::Settings;
+use crate::wading::bundled_transitions;
 
+mod peaks;
 mod stream;
+use peaks::Peaks;
 pub(crate) use stream::*;
 
 /// The coarsest level ever drawn: 1,049 km either way (Casimir, 30 Dec 2026).
@@ -274,6 +285,8 @@ pub struct HeightCache {
     clock: u64,
     bytes: usize,
     tiles: BTreeMap<TileKey, (u64, Arc<[i32]>)>,
+    /// The highest ground of the map, once a coarse tile has asked for it.
+    peaks: Arc<OnceLock<Peaks>>,
 }
 
 impl Default for HeightCache {
@@ -291,6 +304,7 @@ impl HeightCache {
             clock: 0,
             bytes: 0,
             tiles: BTreeMap::new(),
+            peaks: Arc::default(),
         }
     }
 
@@ -342,25 +356,36 @@ impl HeightCache {
 }
 
 /// Bakes one tile (see [`HeightCache`]).
-fn bake_tile(gen: &WorldGen, (level, tx, ty): TileKey) -> Arc<[i32]> {
-    let s = 1 << level;
+fn bake_tile(gen: &WorldGen, peaks: &OnceLock<Peaks>, (level, tx, ty): TileKey) -> Arc<[i32]> {
+    let s: i32 = 1 << level;
+    let map = &gen.maps.height;
+    // Only a level that can step over a pixel of the map.
+    let steps_over = 2 * s > map.grid.cells_per_pixel();
+    let peaks = steps_over.then(|| peaks.get_or_init(|| Peaks::of(map)));
     (0..TILE_VERTICES)
         .flat_map(|b| (0..TILE_VERTICES).map(move |a| (a, b)))
         .map(|(a, b)| {
             let cell = WorldCell::new((tx * TILE_VERTICES + a) * s, (ty * TILE_VERTICES + b) * s);
-            gen.stamps.height_coarse(cell, &gen.maps, level)
+            let height = gen.stamps.height_coarse(cell, &gen.maps, level);
+            match peaks {
+                // Water lies as it did.
+                Some(peaks) if !gen.maps.wet(cell, far_width(level)) => {
+                    peaks.lift(map, cell, s, height)
+                }
+                _ => height,
+            }
         })
         .collect()
 }
 
 /// A tile from the cache, baked (outside the lock) when it is not there.
 fn cached_tile(cache: &Mutex<HeightCache>, gen: &WorldGen, key: TileKey) -> Arc<[i32]> {
-    let held = cache
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(key);
+    let (held, peaks) = {
+        let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+        (cache.get(key), cache.peaks.clone())
+    };
     held.unwrap_or_else(|| {
-        let tile = bake_tile(gen, key);
+        let tile = bake_tile(gen, &peaks, key);
         cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -528,6 +553,93 @@ pub fn sun_clearance(horizon: &[f32; 8], sun_dir: Vec3) -> f32 {
     (sun_dir.y / level - elevation).clamp(-CLEARANCE, CLEARANCE)
 }
 
+/// The coarsest level whose shores and biome borders run into each other: on
+/// any further one they are narrower than a quad.
+const SHORE_LEVELS: u32 = 3;
+const BORDER_LEVELS: u32 = 4;
+/// The up part of the normal of ground that rises a walkable step for each
+/// cell, and of ground a little gentler: far ground is all rock from the first
+/// and none to the second, since near by it stands in ledges.
+const FAR_ROCK_NORMAL_Y: (f32, f32) = (0.87, 0.93);
+
+/// A far quad's normal as the near ground's rules for rock take it.
+fn far_steepness(normal_y: f32) -> f32 {
+    let (rock, ground) = FAR_ROCK_NORMAL_Y;
+    let gentle = (normal_y - rock) / (ground - rock);
+    ROCK_NORMAL_Y + (GROUND_NORMAL_Y - ROCK_NORMAL_Y) * gentle
+}
+
+/// The water nearest each of a level's corners, row by row; nothing past
+/// [`SHORE_LEVELS`].
+fn far_shores(frame: &LevelFrame, gen: &WorldGen, flat: &[f32]) -> Vec<Option<Shore>> {
+    if frame.level > SHORE_LEVELS {
+        return Vec::new();
+    }
+    let n = (LEVEL_QUADS + 1) as usize;
+    let places = || (0..=LEVEL_QUADS).flat_map(|j| (0..=LEVEL_QUADS).map(move |i| (i, j)));
+    let cell = |(i, j): (i32, i32)| {
+        let (x, y) = frame.cell(i, j);
+        WorldCell::new(x, y)
+    };
+    let wet: Vec<bool> = places()
+        .map(|at| far_water(gen.seed, &gen.maps, cell(at), frame.level))
+        .collect();
+    let quad = frame.spacing as f32 * CELL_METRES;
+    let mut kinds = BTreeMap::new();
+    nearest(n, &wet)
+        .into_iter()
+        .enumerate()
+        .map(|(v, near)| {
+            let (off, seed) = near?;
+            let out = (off - 0.5).max(0.0) * quad;
+            // The widest shore is well under this.
+            if out > 120.0 {
+                return None;
+            }
+            let (i, j) = ((seed % n) as i32, (seed / n) as i32);
+            let kind = kinds
+                .entry(seed)
+                .or_insert_with(|| gen.maps.water_kind(cell((i, j))));
+            Some(Shore {
+                kind: *kind,
+                out,
+                up: (flat[v] - flat[seed]).max(0.0),
+            })
+        })
+        .collect()
+}
+
+impl TerrainColours {
+    /// The water of a far quad: its deep colour, and a stream's as shallow as it
+    /// is near by.
+    fn far_water(
+        &self,
+        gen: &WorldGen,
+        middle: WorldCell,
+        biome: Option<usize>,
+        level: u32,
+    ) -> Grounds<4> {
+        let kind = gen.maps.water_kind(middle);
+        let depths = &bundled_transitions().water_depth;
+        let waded = level <= SHORE_LEVELS && kind == WaterKind::River && gen.maps.waded(middle);
+        let depth = match waded {
+            true => (depths.shallow_m.0 + depths.shallow_m.1) / 2.0,
+            false => depths.deep_bed_m,
+        };
+        let [shallow, deep] = self.water_of(kind, biome);
+        let paint = |colour: u8| Paint {
+            colour,
+            ..Paint::default()
+        };
+        Grounds {
+            over: paint(shallow),
+            under: Some(paint(deep)),
+            share: [depth_share(depth); 4],
+            flags: SURFACE_FLAG_SOLID,
+        }
+    }
+}
+
 /// Builds a level's mesh, its positions from its centre, its far shadows
 /// for a sun toward `sun_dir`, and the trees of `stands` on it, in blossom
 /// where their calendar of `blooming` is on.
@@ -576,19 +688,25 @@ pub fn mesh_level(
     let quad = |mesh: &mut TerrainMesh,
                 corners: [[f32; 3]; 4],
                 normals: [[f32; 3]; 4],
-                colour: u8,
                 surface_id: u16,
-                flags: u8,
-                tex_layer: u8,
+                grounds: Grounds<4>,
                 far: [FarVertex; 4]| {
         let base = mesh.positions.len() as u32;
-        for ((corner, normal), far) in corners.into_iter().zip(normals).zip(far) {
+        let Paint { colour, layer, .. } = grounds.over;
+        for (((corner, normal), far), share) in
+            (corners.into_iter().zip(normals).zip(far)).zip(grounds.share)
+        {
             mesh.positions.push(corner);
             mesh.normals.push(normal);
             mesh.colours.push(colour);
             mesh.surface_ids.push(surface_id);
-            mesh.flags.push(flags);
-            mesh.tex_layers.push(tex_layer);
+            mesh.flags.push(grounds.flags);
+            mesh.tex_layers.push(layer);
+            mesh.unders.push(grounds.under.map(|under| Under {
+                colour: under.colour,
+                layer: under.layer,
+                share,
+            }));
             mesh.far.push(far);
         }
         mesh.indices
@@ -611,6 +729,15 @@ pub fn mesh_level(
         .normalize()
         .to_array()
     };
+    let shores = far_shores(frame, gen, &flat);
+    let borders = match frame.level {
+        ..=BORDER_LEVELS => {
+            let side = LEVEL_QUADS * s;
+            let origin = WorldCell::new(frame.outer_min.0, frame.outer_min.1);
+            Borders::over(origin, side, gen.seed, &gen.maps)
+        }
+        _ => Borders::default(),
+    };
     for j in 0..LEVEL_QUADS {
         for i in 0..LEVEL_QUADS {
             let (x, y) = frame.cell(i, j);
@@ -625,22 +752,37 @@ pub fn mesh_level(
             } else {
                 corners_of(i, j).map(normal_at)
             };
-            let (base, surface_id, tex_layer) = if is_water {
-                (colours.water, SURFACE_ID_WATER, 0)
+            let biome = biome_of(gen.seed, middle, &gen.maps);
+            let (grounds, surface_id) = if is_water {
+                (
+                    colours.far_water(gen, middle, biome, frame.level),
+                    SURFACE_ID_WATER,
+                )
             } else {
-                let biome = biome_of(gen.seed, middle, &gen.maps);
-                let overlay = overlay_of(gen.seed, middle, &gen.maps);
-                let avg_ny = (normals[0][1] + normals[1][1] + normals[2][1] + normals[3][1]) * 0.25;
-                let colour = colours.ground(biome, overlay);
-                let layer = colours.textures.ground(biome, overlay, avg_ny < 0.85);
-                (colour, SURFACE_ID_GROUND, layer)
+                let places = corners_of(i, j);
+                let piece = Piece {
+                    biome,
+                    overlay: overlay_of(gen.seed, middle, &gen.maps),
+                    border: borders.mix(places.map(|(ci, cj)| frame.cell(ci, cj))),
+                    shores: places.map(|(ci, cj)| {
+                        shores.get(cj as usize * n + ci as usize).copied().flatten()
+                    }),
+                    normals_y: normals.map(|normal| far_steepness(normal[1])),
+                };
+                (colours.open_ground(&piece), SURFACE_ID_GROUND)
             };
+            // No tree stands on rock.
+            let bare = normals
+                .iter()
+                .map(|n| rock_share(far_steepness(n[1])))
+                .sum::<f32>()
+                > 2.0;
             let at = corners_of(i, j).map(|(ci, cj)| cj as usize * n + ci as usize);
             // The quad is painted with the leaf of its thickest corner.
             let thickest = at.map(|v| woods[v]).into_iter();
             let thickest = thickest.max_by(|a, b| a.side.total_cmp(&b.side));
             let leaf = match thickest.and_then(|stand| stand.leaf) {
-                Some(leaf) if !is_water => Some(leaf.colour(blooming)),
+                Some(leaf) if !is_water && !bare => Some(leaf.colour(blooming)),
                 _ => None,
             };
             let far = at.map(|v| FarVertex {
@@ -649,9 +791,7 @@ pub fn mesh_level(
                 clearance: clearance[v],
                 leaf,
             });
-            quad(
-                &mut mesh, corners, normals, base, surface_id, 0, tex_layer, far,
-            );
+            quad(&mut mesh, corners, normals, surface_id, grounds, far);
         }
     }
     // The skirt round the hole: along each grid edge on the hole's border.
@@ -663,6 +803,10 @@ pub fn mesh_level(
         let (ai, aj) = (index(a.0, frame.outer_min.0), index(a.1, frame.outer_min.1));
         let (bi, bj) = (index(b.0, frame.outer_min.0), index(b.1, frame.outer_min.1));
         let (ha, hb) = (h(ai, aj), h(bi, bj));
+        // The region's own rock, as the cliffs near by are.
+        let biome = biome_of(gen.seed, WorldCell::new(a.0, a.1), &gen.maps);
+        let mut grounds = colours.strata(biome);
+        grounds.flags |= SURFACE_FLAG_SHADE_STEP;
         quad(
             mesh,
             [
@@ -672,10 +816,8 @@ pub fn mesh_level(
                 at(ai, aj, ha - skirt),
             ],
             [normal; 4],
-            colours.rock,
             SURFACE_ID_SKIRT,
-            SURFACE_FLAG_SHADE_STEP,
-            colours.textures.cliff,
+            grounds,
             [FarVertex::default(); 4],
         );
     };

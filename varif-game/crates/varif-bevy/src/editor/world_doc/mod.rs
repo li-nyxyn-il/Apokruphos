@@ -16,9 +16,9 @@ use varif_core::command::NEW_ROAD_ENCOUNTER_CHANCE;
 use varif_core::layout::{layout_file_text, MapLayout};
 use varif_core::{
     check_world_file, load_world_with, map_layout_warnings, person_file_text, save_world_dir,
-    world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, LakeData, ListOp, PersonFile,
-    Place, PlaceKind, Region, RegionId, RiverData, RoadData, Site, SiteKind, TownGrid, World,
-    WorldCell, WorldFile,
+    world_file_text, world_warnings, AuthoringDoc, Distance, EditOp, History, LakeData, ListOp,
+    PersonFile, Place, PlaceKind, Region, RegionId, RiverData, RoadData, Site, SiteKind, TownGrid,
+    World, WorldCell, WorldFile,
 };
 
 use super::town_paint::{blank_grid, free_cell, CELLS_PER_MAP_PIXEL};

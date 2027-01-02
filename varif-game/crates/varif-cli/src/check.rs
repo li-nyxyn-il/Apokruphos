@@ -20,14 +20,14 @@ use varif_core::{
     audio_asset_problems, audio_situation_problems, audio_world_problems, edits_file_stem,
     height_base, load_world_with_quests, map_layout_warnings, parse_audio, parse_constellations,
     parse_greenery, parse_lighting, parse_materials, parse_models, parse_terrain_textures,
-    parse_world_file, quest_warnings, read_factions_file, read_people_dir, read_quests_dir,
-    read_world_dir, road_shape_warnings, stamp_problems, towns_on_ground, world_warnings, Arms,
-    BiomeTable, Climates, GatherBook, IdlePool, LeaguestoneBook, MourningWords, ScatterTable,
-    TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE, AUDIO_FILE, CHECK_SEEDS,
-    CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE, GREENERY_FILE, IDLES_FILE,
-    LEAGUESTONES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH, MATERIALS_FILE, MODELS_FILE,
-    MOURNING_FILE, SCATTER_TABLE, STREAMS_FILE, TALKS_DIR, TERRAIN_TEXTURES_FILE, TEXTS_FILE,
-    TRADE_FILE, WEATHER_FILE,
+    parse_transitions, parse_world_file, quest_warnings, read_factions_file, read_people_dir,
+    read_quests_dir, read_world_dir, road_shape_warnings, stamp_problems, towns_on_ground,
+    world_warnings, Arms, BiomeTable, Climates, GatherBook, IdlePool, LeaguestoneBook,
+    MourningWords, ScatterTable, TalkPool, TerrainEdits, TextBook, TradeBook, WorldMaps, ARMS_FILE,
+    AUDIO_FILE, CHECK_SEEDS, CONSTELLATIONS_FILE, DEFAULT_LIGHTING, EDITS_DIR, GATHER_FILE,
+    GREENERY_FILE, IDLES_FILE, LEAGUESTONES_FILE, LIGHTING_DIR, MAP_HEIGHT, MAP_WIDTH,
+    MATERIALS_FILE, MODELS_FILE, MOURNING_FILE, SCATTER_TABLE, STREAMS_FILE, TALKS_DIR,
+    TERRAIN_TEXTURES_FILE, TEXTS_FILE, TRADE_FILE, TRANSITIONS_FILE, WEATHER_FILE,
 };
 
 /// What a check found, as messages ready to print.
@@ -228,6 +228,9 @@ pub fn check_data(dir: &Path) -> Report {
         biome_table.as_ref(),
         textures_dir.as_deref(),
     ));
+    report
+        .errors
+        .extend(transitions_problems(&dir, biome_table.as_ref()));
     report.errors.extend(audio_problems(
         &dir.join(AUDIO_FILE),
         assets_root.as_deref(),
@@ -583,6 +586,30 @@ fn terrain_textures_problems(
         );
     }
     problems
+}
+
+/// What is wrong with `render/transitions.ron` in the data folder `dir`;
+/// nothing when there is no such file.
+fn transitions_problems(dir: &Path, table: Option<&BiomeTable>) -> Vec<String> {
+    let path = dir.join(TRANSITIONS_FILE);
+    if !path.exists() {
+        return Vec::new();
+    }
+    let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| e.to_string());
+    let problems = match read(&path).and_then(|text| parse_transitions(&text)) {
+        Ok(transitions) => {
+            // What is wrong with the textures file itself is told elsewhere.
+            let textures = read(&dir.join(TERRAIN_TEXTURES_FILE)).ok();
+            let textures = textures.and_then(|text| parse_terrain_textures(&text).ok());
+            match (table, textures) {
+                (Some(table), Some(textures)) => transitions.problems(table, &textures),
+                _ => Vec::new(),
+            }
+        }
+        Err(error) => vec![error],
+    };
+    let named = |problem| format!("{TRANSITIONS_FILE}: {problem}");
+    problems.into_iter().map(named).collect()
 }
 
 /// A warning when the streams were worked out from another height map than

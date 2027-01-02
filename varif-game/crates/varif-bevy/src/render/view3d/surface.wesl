@@ -16,7 +16,13 @@
 // albedo blends toward the surface's flat palette swatch and the tangent-space
 // normal toward (0, 0, 1). When `tex_layer == 0` (or no textures
 // are active), it falls back to the flat palette swatch and world-anchored
-// ramp noise. Bevy's PBR lighting stays layered on top (D12/D19).
+// ramp noise.
+//
+// A triangle can hold a second ground (`with_under` in surface/mod.rs), which
+// takes the first one's place texel by world texel in an ordered pattern
+// (dither.wesl): a shore, a biome's border, rock on a slope, the strata of a
+// cliff, or the deep of the water. A tinted texture keeps its light and dark and
+// takes its ground's palette colour. Bevy's PBR lighting stays layered on top (D12/D19).
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
@@ -56,6 +62,9 @@ struct PixelBaseUniform {
     // What metal mirrors: the sky overhead, the sky at the horizon and the
     // ground, each less the flat ambient light it stands in for.
     mirrored: array<vec4<f32>, 3>,
+    // Water: x, y: how deep it is when it begins to hide its bed and when it
+    // has; z: 1 when it is solid, in bands of colour; w unused.
+    water: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100)
@@ -83,6 +92,22 @@ const FLAG_SHADE_STEP: u32 = 2u;
 // A model made in Blender: its colours, finish and glow are its own
 // textures', not the palette's ramps and the finishes.
 const FLAG_OWN_LOOK: u32 = 8u;
+// The texture, or that of the ground under, takes its palette colour.
+const FLAG_TINT: u32 = 4u;
+const FLAG_TINT_UNDER: u32 = 16u;
+// Bare rock, its second colour in level strata.
+const FLAG_STRATA: u32 = 32u;
+// Water with no bed under it: it hides all there is.
+const FLAG_SOLID: u32 = 64u;
+// Where a vertex's second ground is packed beside its ramp: its place in the
+// ramp texture, from 1, and its texture layer.
+const UNDER_SHIFT: u32 = 6u;
+const UNDER_LAYER_SHIFT: u32 = 14u;
+// The strata: how thick the thin and the thick beds are, in metres, how much of
+// each is the accent, and how far they wave. PLACEHOLDERs.
+const BEDS: vec2<f32> = vec2<f32>(1.5, 14.0);
+const BED_SHARE: vec2<f32> = vec2<f32>(0.12, 0.10);
+const BED_WAVE: f32 = 1.5;
 // How far up the zenith's colour is reached: the sine of SKY_TOP in
 // effects.wesl.
 const MIRROR_TOP: f32 = 0.8660254;
@@ -121,7 +146,8 @@ const RAMP_STEPS: u32 = 5u;
 // surface the eye's ray must be to see the sky in it, how far glints reach,
 // and the sun's glitter path. PLACEHOLDERs, mirrored in surface.rs.
 const WATER_ID: u32 = 8u;
-const GRAZING_SIN: f32 = 0.2;
+const GRAZING_SIN: vec2<f32> = vec2<f32>(0.35, 0.05);
+const GRAZING_MOST: f32 = 0.5;
 const GLINT_REACH: f32 = 150.0;
 const GLITTER_COS: f32 = 0.9;
 const GLITTER_BOOST: u32 = 8u;
@@ -468,12 +494,12 @@ fn mirrored_light(way: vec3<f32>, roughness: f32) -> vec3<f32> {
 // The flat palette swatch colour of the surface at `in` (fallback path).
 fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 @if(VERTEX_COLORS)
-    let ramp = i32(round(in.color.x));
+    let ramp = i32(u32(round(in.color.x)) & ((1u << UNDER_SHIFT) - 1u));
 @else
     let ramp = 0;
 
 @if(VERTEX_COLORS)
-    let base_step = i32(round(in.color.y));
+    let base_step = i32(share_of(in.color.y).y);
 @else
     let base_step = 0;
 
@@ -490,43 +516,127 @@ fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
         extra = -1;
     }
 
-@if(VERTEX_COLORS)
-    let material = u32(round(in.color.z));
-@else
-    let material = 0u;
-
-    // Water: the sky's pale step at a grazing angle, and glints at the top
-    // of the ramp on world texels, most on the sun's glitter path.
-    var glint = false;
-    if material == WATER_ID {
-        let n = normalize(in.world_normal);
-        let to_eye = surface.eye.xyz - in.world_position.xyz;
-        let dist = length(to_eye);
-        let v = to_eye / max(dist, 1e-4);
-        if dot(v, n) < GRAZING_SIN {
-            extra = extra + 1;
-        }
-        if surface.glint.x > 0u && dist < GLINT_REACH {
-            var chance = surface.glint.x;
-            if dot(reflect(-v, n), surface.sun_dir.xyz) > GLITTER_COS {
-                chance = min(chance * GLITTER_BOOST, 256u);
-            }
-            let tx = i32(floor(in.world_position.x * surface.texels_per_metre)) + surface.origin_texels.x;
-            let tz = i32(floor(in.world_position.z * surface.texels_per_metre)) + surface.origin_texels.y;
-            glint = water_glint(tx, tz, surface.glint.y, chance);
-        }
-    }
-
     let ramp_dims = textureDimensions(ramp_texture);
     let clamped_ramp = clamp(ramp, 0, i32(ramp_dims.y) - 1);
     let ramp_meta = textureLoad(ramp_texture, vec2<i32>(0, clamped_ramp), 0);
     let step_count = max(i32(round(ramp_meta.a * 255.0)), 1);
-    var step = clamp(base_step + noise + extra, 0, step_count - 1);
-    if glint {
-        step = step_count - 1;
-    }
+    let step = clamp(base_step + noise + extra, 0, step_count - 1);
     let swatch = textureLoad(ramp_texture, vec2<i32>(step, clamped_ramp), 0);
     return swatch.rgb;
+}
+
+// The colour at `place` in the ramp texture, counted from 1.
+fn swatch_at(place: u32) -> vec3<f32> {
+    let at = place - 1u;
+    return textureLoad(ramp_texture, vec2<u32>(at % RAMP_STEPS, at / RAMP_STEPS), 0).rgb;
+}
+
+// The world texel at `position`, across and down.
+fn texel_at(position: vec3<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(position.xz * surface.texels_per_metre)) + surface.origin_texels;
+}
+
+// The base colour of water `depth` metres deep, from its `shallow` colour, on
+// ramp `ramp`, to its `deep` one. Seen along its face it shows the sky, which is
+// the shallow's pale colour, and it glints at the top of the ramp on world
+// texels, most on the sun's glitter path.
+fn water_base(
+    in: VertexOutput,
+    shallow: vec3<f32>,
+    ramp: u32,
+    deep: vec3<f32>,
+    depth: f32,
+    blur: f32,
+) -> vec3<f32> {
+    let n = normalize(in.world_normal);
+    let to_eye = surface.eye.xyz - in.world_position.xyz;
+    let dist = length(to_eye);
+    let v = to_eye / max(dist, 1e-4);
+    let at = texel_at(in.world_position.xyz);
+    if surface.glint.x > 0u && dist < GLINT_REACH {
+        var chance = surface.glint.x;
+        if dot(reflect(-v, n), surface.sun_dir.xyz) > GLITTER_COS {
+            chance = min(chance * GLITTER_BOOST, 256u);
+        }
+        // Fewer and fewer toward the end of their reach.
+        let fade = min((GLINT_REACH - dist) / (GLINT_REACH * 0.5), 1.0);
+        if water_glint(at.x, at.y, surface.glint.y, u32(f32(chance) * fade)) {
+            let steps = max(i32(round(textureLoad(ramp_texture, vec2<u32>(0u, ramp), 0).a * 255.0)), 1);
+            return textureLoad(ramp_texture, vec2<i32>(steps - 1, i32(ramp)), 0).rgb;
+        }
+    }
+    var deepness = clamp(depth / surface.water.y, 0.0, 1.0);
+    if surface.water.z > 0.5 {
+        deepness = ceil(deepness * 3.0) / 3.0;
+    }
+    let sky = smoothstep(0.0, 1.0, (GRAZING_SIN.x - dot(v, n)) / (GRAZING_SIN.x - GRAZING_SIN.y));
+    deepness *= 1.0 - sky * GRAZING_MOST;
+    return mix(shallow, deep, dithered(deepness, at, blur));
+}
+
+// How much of a cliff is its accent at `position`, in level beds of two
+// thicknesses. A canvas pixel covers `tall` metres of height there.
+fn strata_share(position: vec3<f32>, tall: f32) -> f32 {
+    let wave = macro_variation(position) * BED_WAVE;
+    let up = vec2<f32>(position.y + wave) / BEDS;
+    let bed = vec2<i32>(floor(up));
+    let thin = f32(hash_u32(bitcast<u32>(bed.x) * 0x9e3779b1u) & 0xffffu) / 65535.0;
+    let thick = f32(hash_u32(bitcast<u32>(bed.y) * 0xc2b2ae3du ^ 0x5eedu) & 0xffffu) / 65535.0;
+    let shown = select(vec2<f32>(0.0), vec2<f32>(1.0), vec2<f32>(thin, thick) < BED_SHARE);
+    let even = smoothstep(vec2<f32>(0.25), vec2<f32>(0.8), vec2<f32>(tall) / BEDS);
+    let share = mix(shown, BED_SHARE, even);
+    return 1.0 - (1.0 - share.x) * (1.0 - share.y);
+}
+
+// What one ground looks like: its colour, the way its texture's grain faces in
+// its tangent frame, how rough it is, and the frame.
+struct Look {
+    rgb: vec3<f32>,
+    grain: vec3<f32>,
+    roughness: f32,
+    frame: SurfaceFrame,
+}
+
+// The look of texture `layer_u` at `in`, on ground whose palette colour is
+// `swatch`.
+fn textured(
+    in: VertexOutput,
+    layer_u: u32,
+    swatch: vec3<f32>,
+    tint: bool,
+    geom_n: vec3<f32>,
+    across: vec3<f32>,
+    down: vec3<f32>,
+) -> Look {
+    let layer = i32(layer_u);
+    let tile_size = max(tile_size_for(layer_u), 0.1);
+    let frame = surface_frame(in.world_position.xyz, across, down, geom_n, tile_size);
+
+    let uv = frame.uv;
+    let ddx = frame.ddx * TEXTURE_SOFTNESS;
+    let ddy = frame.ddy * TEXTURE_SOFTNESS;
+    let side = f32(textureDimensions(albedo_textures).x);
+    let texel_uv = sharp_texels(uv, ddx, ddy, side);
+    var rgb = textureSampleGrad(albedo_textures, albedo_sampler, texel_uv, layer, ddx, ddy).rgb;
+    if tint {
+        // The last mipmap is the whole texture's mean.
+        let last = textureNumLevels(albedo_textures) - 1u;
+        let mean = textureLoad(albedo_textures, vec2<u32>(0u), layer, last).rgb;
+        let grey = vec3<f32>(0.2126, 0.7152, 0.0722);
+        rgb = clamp(swatch * (dot(rgb, grey) / max(dot(mean, grey), 0.01)), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let n_tex = textureSampleGrad(normal_textures, normal_sampler, uv, layer, ddx, ddy).xyz;
+    var sampled_normal_ts = n_tex * 2.0 - vec3<f32>(1.0);
+    let rough = textureSampleGrad(roughness_textures, roughness_sampler, uv, layer, ddx, ddy).r;
+
+    // Mid-distance: fold the texture into the flat swatch and flatten the
+    // normal.
+    let calm = distance_calm(in.world_position.xyz);
+    if calm > 0.0 {
+        rgb = mix(rgb, swatch, calm);
+        sampled_normal_ts = normalize(mix(sampled_normal_ts, vec3<f32>(0.0, 0.0, 1.0), calm));
+    }
+    return Look(rgb, sampled_normal_ts, rough, frame);
 }
 
 @fragment
@@ -543,44 +653,91 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let made_of = min(raw_w >> 16u, MATERIAL_COUNT);
     let own_look = (surf_flags & FLAG_OWN_LOOK) != 0u;
 
+@if(VERTEX_COLORS)
+    let raw_x = u32(round(in.color.x));
+@else
+    let raw_x = 0u;
+@if(VERTEX_COLORS)
+    var share = share_of(in.color.y).x;
+@else
+    var share = 0.0;
+@if(VERTEX_COLORS)
+    let surface_id = u32(round(in.color.z));
+@else
+    let surface_id = 0u;
+    let under_place = (raw_x >> UNDER_SHIFT) & 0xffu;
+    let under_layer_plus_1 = raw_x >> UNDER_LAYER_SHIFT;
+
     let active_layers = u32(round(surface.tex_params.z));
-    let has_texture = tex_layer_plus_1 > 0u && (tex_layer_plus_1 - 1u) < active_layers;
+    var has_texture = tex_layer_plus_1 > 0u && (tex_layer_plus_1 - 1u) < active_layers;
 
-    var base_rgb: vec3<f32>;
-    var sampled_normal_ts = vec3<f32>(0.0, 0.0, 1.0);
-    var sampled_roughness = 0.0;
-    var frame: SurfaceFrame;
+    // How many world texels a canvas pixel covers, and metres of height.
+    let covered = max(length(across), length(down)) * surface.texels_per_metre;
+    let blur = dither_blur(covered);
+    let tall = max(abs(across.y), abs(down.y));
 
-    if has_texture {
-        let layer_u = tex_layer_plus_1 - 1u;
-        let layer = i32(layer_u);
-        let tile_size = max(tile_size_for(layer_u), 0.1);
-        let geom_n = normalize(select(-in.world_normal, in.world_normal, is_front));
-        frame = surface_frame(in.world_position.xyz, across, down, geom_n, tile_size);
-
-        let uv = frame.uv;
-        let ddx = frame.ddx * TEXTURE_SOFTNESS;
-        let ddy = frame.ddy * TEXTURE_SOFTNESS;
-        let side = f32(textureDimensions(albedo_textures).x);
-        let texel_uv = sharp_texels(uv, ddx, ddy, side);
-        base_rgb =
-            textureSampleGrad(albedo_textures, albedo_sampler, texel_uv, layer, ddx, ddy).rgb;
-        let n_tex = textureSampleGrad(normal_textures, normal_sampler, uv, layer, ddx, ddy).xyz;
-        sampled_normal_ts = n_tex * 2.0 - vec3<f32>(1.0);
-        sampled_roughness =
-            textureSampleGrad(roughness_textures, roughness_sampler, uv, layer, ddx, ddy).r;
-
-        // Mid-distance: fold the texture into the flat swatch and flatten the
-        // normal.
-        let calm = distance_calm(in.world_position.xyz);
-        if calm > 0.0 {
-            let swatch = pixel_base(in, surf_flags & ~FLAG_GROUND_NOISE);
-            base_rgb = mix(base_rgb, swatch, calm);
-            sampled_normal_ts = normalize(mix(sampled_normal_ts, vec3<f32>(0.0, 0.0, 1.0), calm));
+    let is_water = surface_id == WATER_ID;
+    var look = Look();
+    look.grain = vec3<f32>(0.0, 0.0, 1.0);
+    if is_water {
+        let shallow = pixel_base(in, surf_flags);
+        if under_place > 0u {
+            let depth = DEPTH_FROM + share * DEPTH_SPAN;
+            if (surf_flags & FLAG_SOLID) == 0u && !water_hides(surface.water, depth, texel_at(in.world_position.xyz), blur) {
+                discard;
+            }
+            let ramp = raw_x & ((1u << UNDER_SHIFT) - 1u);
+            look.rgb = water_base(in, shallow, ramp, swatch_at(under_place), depth, blur);
+        } else {
+            look.rgb = shallow;
         }
     } else {
-        base_rgb = pixel_base(in, surf_flags);
+        // How much of the second ground shows here.
+        var second = 0.0;
+        if under_place > 0u {
+            if (surf_flags & FLAG_STRATA) != 0u {
+                second = strata_share(in.world_position.xyz, tall);
+            } else {
+                // On a steep face a texel's height counts too, or the pattern
+                // would run down it in stripes.
+                let up = i32(floor(in.world_position.y * surface.texels_per_metre));
+                let at = texel_at(in.world_position.xyz) + vec2<i32>(up, up);
+                second = dithered(share, at, blur);
+            }
+        }
+        let geom_n = normalize(select(-in.world_normal, in.world_normal, is_front));
+        if second < 1.0 {
+            if has_texture {
+                let swatch = pixel_base(in, surf_flags & ~FLAG_GROUND_NOISE);
+                let tint = (surf_flags & FLAG_TINT) != 0u;
+                look = textured(in, tex_layer_plus_1 - 1u, swatch, tint, geom_n, across, down);
+            } else {
+                look.rgb = pixel_base(in, surf_flags);
+            }
+        }
+        if second > 0.0 {
+            var other = Look();
+            other.grain = vec3<f32>(0.0, 0.0, 1.0);
+            other.rgb = swatch_at(under_place);
+            let layer = under_layer_plus_1 - 1u;
+            if under_layer_plus_1 > 0u && layer < active_layers {
+                let tint = (surf_flags & FLAG_TINT_UNDER) != 0u;
+                other = textured(in, layer, other.rgb, tint, geom_n, across, down);
+                if second >= 1.0 || !has_texture {
+                    look.frame = other.frame;
+                    look.roughness = other.roughness;
+                }
+                has_texture = true;
+            }
+            look.rgb = mix(look.rgb, other.rgb, second);
+            look.grain = normalize(mix(look.grain, other.grain, second));
+            look.roughness = mix(look.roughness, other.roughness, second);
+        }
     }
+    var base_rgb = look.rgb;
+    let sampled_normal_ts = look.grain;
+    let sampled_roughness = look.roughness;
+    let frame = look.frame;
 
     // Bevy tints the base colour by the vertex colour, which here holds the
     // palette numbers, so it is made white.
@@ -609,10 +766,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         return out;
     }
 
-@if(VERTEX_COLORS)
-    let surface_id = u32(round(in.color.z));
-@else
-    let surface_id = 0u;
     // What it is made of decides its finish, or else the kind of surface.
     var row = finish_row(surface_id);
     if made_of > 0u {

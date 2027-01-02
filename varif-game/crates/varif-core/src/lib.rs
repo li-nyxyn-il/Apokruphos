@@ -114,6 +114,7 @@ pub mod town;
 pub mod town_fill;
 pub mod trade;
 pub mod trail;
+pub mod transitions;
 pub mod trip;
 pub mod units;
 pub mod vengeance;
@@ -167,8 +168,8 @@ pub use checks::{
 };
 pub use chunk::{
     biome_of, cell_walkable, cells_join, generate_chunk, generate_chunk_with_roads, ground_height,
-    ground_height_coarse, ground_joins, is_ford, is_water, overlay_of, Chunk, BRIDGE, CLIFF, RAMP, ROAD,
-    STAIRS, STAMP, SUB_STEPS, WATER,
+    ground_height_coarse, ground_joins, is_ford, is_water, overlay_of, Chunk, BRIDGE, CLIFF, RAMP,
+    ROAD, STAIRS, STAMP, SUB_STEPS, WATER,
 };
 pub use command::{
     game_minutes, game_seconds, real_ms_until_next_game_minute, real_ms_until_next_minute_from,
@@ -241,7 +242,7 @@ pub use lighting::{
 };
 pub use maps::{
     Biome, BiomeMap, BiomeSidecar, BiomeTable, HeightMap, HeightSidecar, MapError, MapGrid,
-    Overlay, OverlayMap, WorldMaps, HEIGHT_PNG, OVERLAY_PNG, STEP_METRES, STREAMS_FILE,
+    Overlay, OverlayMap, WaterKind, WorldMaps, HEIGHT_PNG, OVERLAY_PNG, STEP_METRES, STREAMS_FILE,
 };
 pub use marks::{new_mark_key, MapMark, MarkedSpot};
 pub use materials::{
@@ -322,8 +323,8 @@ pub use space::{
 };
 pub use stable::{Missing, Spot, Wagon, PULLEY_LOAD, WAGON_OXEN, WAGON_STANDS_MINUTES};
 pub use stamp::{
-    generate_chunk_stamped, stamp_problems, towns_on_ground, Ground, Stamp, StampCell, StampProblem, Stamps, APRON,
-    CHECK_SEEDS,
+    generate_chunk_stamped, stamp_problems, towns_on_ground, Ground, Stamp, StampCell,
+    StampProblem, Stamps, APRON, CHECK_SEEDS,
 };
 pub use standing_camp::{CampLeg, CampStores, Coming, Split, StandingCamp, Standpoint, CAMP_REACH};
 pub use staying::{
@@ -354,6 +355,10 @@ pub use trade::{
     STALLS_OPEN, STALLS_SHUT, TRADE_FILE,
 };
 pub use trail::{Stretch, Trail};
+pub use transitions::{
+    parse_transitions, Reach, Transitions, WaterAppearance, WaterDepth, PTORMYK_LAKE,
+    PTORMYK_VALLEY, TRANSITIONS_FILE,
+};
 pub use trip::NpcPosition;
 pub use units::{
     on_foot, time_on_foot, Distance, GameMinutes, Terrain, TravelMode, HORSE_LOAD, PERSON_LOAD,

@@ -9,8 +9,17 @@
 //!   ground is one smooth surface.
 //! - **Cliff faces.** Where two next-door cells do not share their corner
 //!   values, a face closes the gap between them. Where they cannot be
-//!   walked between (more than a step apart), it is drawn in the rock
-//!   ramp: what you cannot walk across is visibly a ledge.
+//!   walked between (more than a step apart), it is drawn in the region's
+//!   rock: what you cannot walk across is visibly a ledge. A ledge runs
+//!   slantwise across the corners of its cells and is worn back under its lip
+//!   ([`shape`]), which nothing but the view knows of.
+//! - **Water.** The ground under water is its bed, as deep as
+//!   [`crate::wading`] has it, and the water is a mesh of its own over it
+//!   ([`mesh_water`]). The shore is where the two cross, so it does not follow
+//!   the cells. Shallow water shows the bed through a dither.
+//! - **Grounds.** A triangle holds two grounds and how much of each shows at
+//!   its corners ([`paint`]), picked between texel by texel in the shader: so
+//!   shores, biome borders and rocky slopes run into each other ([`shore`]).
 //! - **Flat tops.** Bridge, stairs and town stamp cells keep their own height
 //!   at every corner, so they are flat at their exact step.
 //! - **Roads.** A road lies on the smooth ground and is drawn as one band
@@ -30,25 +39,28 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use varif_core::{
-    cell_walkable, cells_join, is_ford, BiomeTable, Chunk, ChunkCoord, BRIDGE, CHUNK_SIZE, STAIRS, STAMP,
-    STEP_METRES, WATER,
+    cell_walkable, is_ford, BiomeTable, Chunk, ChunkCoord, WorldCell, BRIDGE, CHUNK_SIZE, STAIRS,
+    STAMP, STEP_METRES, WATER,
 };
 
-use bevy::math::DVec2;
+use bevy::math::{DVec2, Vec2};
 
 use super::road_band::RoadBand;
 use super::surface::{
-    SURFACE_FLAG_GROUND_NOISE, SURFACE_FLAG_SHADE_STEP, SURFACE_ID_BRIDGE, SURFACE_ID_CLIFF,
-    SURFACE_ID_GROUND, SURFACE_ID_ROAD, SURFACE_ID_STAIRS, SURFACE_ID_STAMP, SURFACE_ID_WALL,
-    SURFACE_ID_WATER,
+    SURFACE_FLAG_SHADE_STEP, SURFACE_ID_BRIDGE, SURFACE_ID_CLIFF, SURFACE_ID_GROUND,
+    SURFACE_ID_ROAD, SURFACE_ID_STAIRS, SURFACE_ID_STAMP, SURFACE_ID_WALL, SURFACE_ID_WATER,
 };
 use super::terrain_textures::{bundled_terrain_textures, TerrainTextureLookup};
 use crate::render::palette::Palette;
+use crate::wading::{bundled_transitions, corner_depth, open_water};
 
-/// Triangles with average `normal.y` below this threshold (~32° slope) use
-/// their biome's `biome_slopes` texture when one is configured (e.g.
-/// `snow_rock_012` on `vin_vonelhyl` slopes).
-const SLOPE_NORMAL_Y: f32 = 0.85;
+pub(crate) mod paint;
+mod shape;
+pub(crate) mod shore;
+
+use paint::{Grounds, Paint, Piece, Transitional};
+use shape::{is_ledge, Column};
+pub use shore::Setting;
 
 /// Metres along one side of a cell (spec §2.1: 2 m per cell).
 pub const CELL_METRES: f32 = 2.0;
@@ -69,10 +81,6 @@ const FLAT: u8 = BRIDGE | STAIRS | STAMP;
 fn flat(flags: u8) -> bool {
     flags & FLAT != 0 && !is_ford(flags)
 }
-
-/// How deep whoever wades a stream stands in it, in steps: to the shins.
-/// ASSUMPTION: 35 cm.
-const WADE: f32 = 0.35;
 
 /// A chunk and the eight around it, which its mesh reads along its edges.
 #[derive(Clone)]
@@ -123,6 +131,11 @@ impl Neighbourhood {
             if country { flags & !STAMP } else { flags },
         )
     }
+
+    /// The world cell of `(x, y)`, counted as [`Neighbourhood::locate`] does.
+    fn in_world(&self, x: i32, y: i32) -> WorldCell {
+        self.centre().coord.origin().offset(x, y)
+    }
 }
 
 /// The palette colours the terrain is drawn in, as palette indices.
@@ -135,7 +148,7 @@ pub struct TerrainColours {
     pub overlays: Vec<u8>,
     /// Land with no biome.
     pub unpainted: u8,
-    /// The faces of ledges a person cannot climb.
+    /// Rock in the skirts under the far terrain and of ground with no biome.
     pub rock: u8,
     pub road: u8,
     pub bridge: u8,
@@ -148,6 +161,8 @@ pub struct TerrainColours {
     pub water: u8,
     /// Per-biome, overlay and surface 1-based texture-array layer indices.
     pub textures: TerrainTextureLookup,
+    /// Rock, shores and water, by biome and by kind of water.
+    pub transitional: Transitional,
 }
 
 impl TerrainColours {
@@ -184,6 +199,13 @@ impl TerrainColours {
             stamp: named("Cold Ashlar"),
             wall: named("Cliff Teal"),
             water: named("River Teal"),
+            transitional: Transitional::new(
+                palette,
+                table,
+                &mapping,
+                &textures,
+                named("Granite Mid"),
+            ),
             textures,
         }
     }
@@ -198,45 +220,40 @@ impl TerrainColours {
             .unwrap_or(self.unpainted)
     }
 
-    /// The unshaded swatch, surface material ID, flags, and 1-based texture
-    /// layer of a cell's top, where the road runs over it (`on_road`) or
-    /// beside it. `steep` selects the biome's slope texture when configured.
-    fn top_surface(
+    /// What a cell of a town, or of a road where it runs over the cell
+    /// (`on_road`), is drawn in, and its surface ID. `None` for open country,
+    /// whose ground [`TerrainColours::open_ground`] picks.
+    fn made_ground(
         &self,
         chunk: &Chunk,
         x: u32,
         y: u32,
         on_road: bool,
-        steep: bool,
-    ) -> (u8, u16, u8, u8) {
+    ) -> Option<(Grounds<3>, u16)> {
         let flags = chunk.flags(x, y);
-        if flags & STAMP != 0 && !chunk.country(x, y) {
-            if flags & STAIRS != 0 {
-                (self.stairs, SURFACE_ID_STAIRS, 0, self.textures.stairs)
-            } else if flags & WATER != 0 {
-                (self.water, SURFACE_ID_WATER, 0, 0)
-            } else if cell_walkable(flags) {
-                (self.stamp, SURFACE_ID_STAMP, 0, self.textures.town_ground)
-            } else {
-                (self.wall, SURFACE_ID_WALL, 0, self.textures.wall)
-            }
-        } else if on_road {
-            if flags & STAIRS != 0 {
-                (self.stairs, SURFACE_ID_STAIRS, 0, self.textures.stairs)
-            } else if flags & WATER != 0 {
-                (self.bridge, SURFACE_ID_BRIDGE, 0, self.textures.bridge)
-            } else {
-                (self.road, SURFACE_ID_ROAD, 0, self.textures.road)
-            }
-        } else if flags & WATER != 0 {
-            (self.water, SURFACE_ID_WATER, 0, 0)
-        } else {
-            let biome = chunk.biome(x, y);
-            let overlay = chunk.overlay(x, y);
-            let colour = self.ground(biome, overlay);
-            let layer = self.textures.ground(biome, overlay, steep);
-            (colour, SURFACE_ID_GROUND, SURFACE_FLAG_GROUND_NOISE, layer)
+        let town = flags & STAMP != 0 && !chunk.country(x, y);
+        if !town && !on_road {
+            return None;
         }
+        let (colour, id, layer) = if flags & STAIRS != 0 {
+            (self.stairs, SURFACE_ID_STAIRS, self.textures.stairs)
+        } else if town && flags & WATER != 0 {
+            (self.water, SURFACE_ID_WATER, 0)
+        } else if town && cell_walkable(flags) {
+            (self.stamp, SURFACE_ID_STAMP, self.textures.town_ground)
+        } else if town {
+            (self.wall, SURFACE_ID_WALL, self.textures.wall)
+        } else if flags & WATER != 0 {
+            (self.bridge, SURFACE_ID_BRIDGE, self.textures.bridge)
+        } else {
+            (self.road, SURFACE_ID_ROAD, self.textures.road)
+        };
+        let paint = Paint {
+            colour,
+            layer,
+            tint: false,
+        };
+        Some((Grounds::plain(paint, 0), id))
     }
 }
 
@@ -263,10 +280,33 @@ pub struct TerrainMesh {
     pub flags: Vec<u8>,
     /// 1-based texture-array layer per vertex (`0` = flat palette swatch fallback).
     pub tex_layers: Vec<u8>,
+    /// The second ground of each vertex's triangle, if it has one.
+    pub unders: Vec<Option<Under>>,
     /// What each vertex of the far terrain carries besides; empty for any
     /// other mesh.
     pub far: Vec<FarVertex>,
     pub indices: Vec<u32>,
+}
+
+/// The ground that takes the place of a triangle's own by a `share` from 0 to 1
+/// at each vertex: its palette colour and its 1-based texture layer, the same at
+/// every corner. On water it is the deep water's colour, and the share the
+/// water's depth ([`depth_share`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Under {
+    pub colour: u8,
+    pub layer: u8,
+    pub share: f32,
+}
+
+/// The water's depths a vertex can tell, in metres: from a metre over the
+/// water, which the land at a shore is, to three under it. Mirrored in
+/// `dither.wesl`.
+pub const DEPTH_TOLD: (f32, f32) = (-1.0, 3.0);
+
+/// A depth of water as [`Under::share`].
+pub fn depth_share(depth: f32) -> f32 {
+    ((depth - DEPTH_TOLD.0) / (DEPTH_TOLD.1 - DEPTH_TOLD.0)).clamp(0.0, 1.0)
 }
 
 /// What a vertex of the far terrain carries for the surface shader to paint
@@ -302,7 +342,30 @@ impl TerrainMesh {
         self.surface_ids.push(surface_id);
         self.flags.push(flags);
         self.tex_layers.push(tex_layer);
+        self.unders.push(None);
         index
+    }
+
+    /// A triangle in `grounds`, with a normal at each corner.
+    pub(crate) fn grounded(
+        &mut self,
+        corners: [[f32; 3]; 3],
+        normals: [[f32; 3]; 3],
+        surface_id: u16,
+        grounds: Grounds<3>,
+    ) {
+        let first = self.positions.len();
+        let Paint { colour, layer, .. } = grounds.over;
+        self.curved_textured(corners, normals, colour, surface_id, grounds.flags, layer);
+        if let Some(under) = grounds.under {
+            for (place, share) in self.unders[first..].iter_mut().zip(grounds.share) {
+                *place = Some(Under {
+                    colour: under.colour,
+                    layer: under.layer,
+                    share,
+                });
+            }
+        }
     }
 
     pub(crate) fn triangle(
@@ -314,18 +377,6 @@ impl TerrainMesh {
         flags: u8,
     ) {
         self.curved_textured(corners, [normal; 3], colour, surface_id, flags, 0);
-    }
-
-    fn triangle_textured(
-        &mut self,
-        corners: [[f32; 3]; 3],
-        normal: [f32; 3],
-        colour: u8,
-        surface_id: u16,
-        flags: u8,
-        tex_layer: u8,
-    ) {
-        self.curved_textured(corners, [normal; 3], colour, surface_id, flags, tex_layer);
     }
 
     /// A triangle with a normal at each corner, so that light runs smoothly
@@ -363,14 +414,16 @@ impl TerrainMesh {
                 let index = *moved.entry(i).or_insert_with(|| {
                     let i = i as usize;
                     tile.far.extend(self.far.get(i));
-                    tile.vertex(
+                    let moved = tile.vertex(
                         self.positions[i],
                         self.normals[i],
                         self.colours[i],
                         self.surface_ids[i],
                         self.flags[i],
                         self.tex_layers.get(i).copied().unwrap_or(0),
-                    )
+                    );
+                    tile.unders[moved as usize] = self.unders.get(i).copied().flatten();
+                    moved
                 });
                 tile.indices.push(index);
             }
@@ -403,6 +456,16 @@ fn smooth(a: (i16, u8), b: (i16, u8)) -> bool {
 /// The cells joined to cell `(x, y)` round the corner `(x + kx, y + ky)` by
 /// smooth links, itself among them.
 fn joined(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> impl Iterator<Item = (i32, i32)> {
+    joined_by(n, (x, y), (kx, ky), smooth)
+}
+
+/// The same by any link.
+fn joined_by(
+    n: &Neighbourhood,
+    (x, y): (i32, i32),
+    (kx, ky): (i32, i32),
+    linked: impl Fn((i16, u8), (i16, u8)) -> bool,
+) -> impl Iterator<Item = (i32, i32)> {
     let (px, py) = (x + kx, y + ky);
     // The four cells around the corner, in order round it.
     let ring = [(px - 1, py - 1), (px, py - 1), (px, py), (px - 1, py)];
@@ -418,7 +481,7 @@ fn joined(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> impl Iterator<
         grew = false;
         for i in 0..4 {
             let j = (i + 1) % 4;
-            if joined[i] != joined[j] && smooth(cells[i], cells[j]) {
+            if joined[i] != joined[j] && linked(cells[i], cells[j]) {
                 joined[i] = true;
                 joined[j] = true;
                 grew = true;
@@ -428,7 +491,8 @@ fn joined(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> impl Iterator<
     (0..4).filter(move |&i| joined[i]).map(move |i| ring[i])
 }
 
-/// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`.
+/// The height, in steps, of cell `(x, y)` at the corner `(x + kx, y + ky)`:
+/// of its bed, where it is under water.
 fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
     let me = n.cell(x, y);
     if flat(me.1) {
@@ -452,7 +516,18 @@ fn corner(n: &Neighbourhood, x: i32, y: i32, kx: i32, ky: i32) -> f32 {
         .filter(|cell| !flat(cell.1))
         .map(|cell| f32::from(cell.0))
         .collect();
-    ground.iter().sum::<f32>() / ground.len() as f32
+    let height = ground.iter().sum::<f32>() / ground.len() as f32;
+    if !open_water(me.1) {
+        return height;
+    }
+    let water = &bundled_transitions().water_depth;
+    let bed = corner_depth(
+        |x, y| n.cell(x, y),
+        (x + kx, y + ky),
+        n.in_world(0, 0),
+        water,
+    );
+    height - bed / STEP_HEIGHT
 }
 
 /// The four corner heights of cell `(x, y)`, in steps: north-west,
@@ -470,30 +545,39 @@ fn corners(n: &Neighbourhood, x: i32, y: i32) -> [f32; 4] {
 /// `(x, y)` (each from 0 at its north-west corner to 1), blended from its
 /// four corners: what a person walking across the cell stands on, rising
 /// and falling smoothly with the ground rather than a whole step at once.
+/// In water it is the bed.
 pub fn surface_height(n: &Neighbourhood, x: i32, y: i32, fx: f32, fy: f32) -> f32 {
     let [nw, ne, se, sw] = corners(n, x, y);
     let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
-    let north = nw + (ne - nw) * fx;
-    let south = sw + (se - sw) * fx;
-    north + (south - north) * fy - wading(n, x, y, fx, fy)
+    let moved = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(kx, ky)| shape::offset(n, x + kx, y + ky));
+    let blend = |at: Vec2, [nw, ne, se, sw]: [Vec2; 4]| {
+        let (north, south) = (nw.lerp(ne, at.x), sw.lerp(se, at.x));
+        north.lerp(south, at.y)
+    };
+    // The cell's corners may be drawn from their places: find the point that
+    // is drawn at the one asked for.
+    let mut at = Vec2::new(fx, fy);
+    if moved.iter().any(|moved| *moved != Vec2::ZERO) {
+        for _ in 0..6 {
+            at = (Vec2::new(fx, fy) - blend(at, moved)).clamp(Vec2::ZERO, Vec2::ONE);
+        }
+    }
+    let north = nw + (ne - nw) * at.x;
+    let south = sw + (se - sw) * at.x;
+    north + (south - north) * at.y
 }
 
-/// How far below the water's face its bed is at a point of a cell, in steps:
-/// nothing at the water's edge, and [`WADE`] where there is shallow water all
-/// round.
-fn wading(n: &Neighbourhood, x: i32, y: i32, fx: f32, fy: f32) -> f32 {
-    let ford = |x: i32, y: i32| is_ford(n.cell(x, y).1);
-    if !ford(x, y) {
-        return 0.0;
-    }
-    let deep = |kx: i32, ky: i32| {
-        let (kx, ky) = (x + kx, y + ky);
-        let round = [(kx - 1, ky - 1), (kx, ky - 1), (kx - 1, ky), (kx, ky)];
-        f32::from(u8::from(round.into_iter().all(|(x, y)| ford(x, y))))
-    };
-    let north = deep(0, 0) * (1.0 - fx) + deep(1, 0) * fx;
-    let south = deep(0, 1) * (1.0 - fx) + deep(1, 1) * fx;
-    WADE * (north + (south - north) * fy)
+/// The height of the water, in steps, at the corner `(x + kx, y + ky)` of a cell
+/// of open water: flat on a lake, and falling with a river.
+fn water_level(n: &Neighbourhood, (x, y): (i32, i32), corner: (i32, i32)) -> f32 {
+    let linked =
+        |a: (i16, u8), b: (i16, u8)| open_water(a.1) && open_water(b.1) && a.0.abs_diff(b.0) <= 1;
+    let (sum, count) = joined_by(n, (x, y), corner, linked)
+        .map(|(x, y)| f32::from(n.cell(x, y).0))
+        .fold((0.0, 0.0), |(sum, count), height| {
+            (sum + height, count + 1.0)
+        });
+    sum / count
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -522,31 +606,37 @@ fn mix(corners: [[f32; 3]; 3], shares: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|axis| (0..3).map(|i| corners[i][axis] * shares[i]).sum())
 }
 
-/// Builds the mesh of the middle chunk of `n`, with the road `band` over it.
-pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) -> TerrainMesh {
+/// Builds the mesh of the middle chunk of `n`, with the road `band` over it, in
+/// its `setting`. The water on it is [`mesh_water`]'s.
+pub fn mesh_chunk(
+    n: &Neighbourhood,
+    colours: &TerrainColours,
+    band: &RoadBand,
+    setting: &Setting,
+) -> TerrainMesh {
     let origin = n.centre().coord.origin();
     let origin = DVec2::new(f64::from(origin.x), f64::from(origin.y));
-    let in_world = |x: i32, y: i32| origin + DVec2::new(f64::from(x), f64::from(y));
+    let in_world = |at: Vec2| origin + at.as_dvec2();
     let mut mesh = TerrainMesh::default();
-    let at = |x: i32, y: i32, height: f32| {
-        [
-            x as f32 * CELL_METRES,
-            height * STEP_HEIGHT,
-            y as f32 * CELL_METRES,
-        ]
-    };
     // The corners of the chunk's cells and of the ring round them, and the
     // way each of those cells faces, longer the more ground it covers.
     let place = |x: i32, y: i32| ((y + 1) * (SIDE + 2) + x + 1) as usize;
     let ringed = || (-1..=SIDE).flat_map(|y| (-1..=SIDE).map(move |x| (x, y)));
     let heights: Vec<[f32; 4]> = ringed().map(|(x, y)| corners(n, x, y)).collect();
+    // Where each corner is drawn: one more a side than there are cells.
+    let post = |x: i32, y: i32| ((y + 1) * (SIDE + 3) + x + 1) as usize;
+    let offsets: Vec<Vec2> = (-1..=SIDE + 1)
+        .flat_map(|y| (-1..=SIDE + 1).map(move |x| (x, y)))
+        .map(|(x, y)| shape::offset(n, x, y))
+        .collect();
+    let drawn = |x: i32, y: i32| Vec2::new(x as f32, y as f32) + offsets[post(x, y)];
     let positions = |x: i32, y: i32| {
         let [nw, ne, se, sw] = heights[place(x, y)];
         [
-            at(x, y, nw),
-            at(x + 1, y, ne),
-            at(x + 1, y + 1, se),
-            at(x, y + 1, sw),
+            at(drawn(x, y), nw),
+            at(drawn(x + 1, y), ne),
+            at(drawn(x + 1, y + 1), se),
+            at(drawn(x, y + 1), sw),
         ]
     };
     let facing: Vec<[f32; 3]> = ringed()
@@ -568,30 +658,53 @@ pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) 
             .fold([0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
         normalise(sum)
     };
+    let corner_cells =
+        |x: i32, y: i32| [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(kx, ky)| (x + kx, y + ky));
     for y in 0..SIDE {
         for x in 0..SIDE {
-            let [pnw, pne, pse, psw] = positions(x, y);
-            let [nnw, nne, nse, nsw] =
-                [(0, 0), (1, 0), (1, 1), (0, 1)].map(|corner| normal_at(x, y, corner));
-            let [wnw, wne, wse, wsw] =
-                [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(kx, ky)| in_world(x + kx, y + ky));
-            for (corners, normals, places) in [
-                ([pnw, psw, pse], [nnw, nsw, nse], [wnw, wsw, wse]),
-                ([pnw, pse, pne], [nnw, nse, nne], [wnw, wse, wne]),
-            ] {
-                for (points, on_road) in band.cut(places) {
-                    let tri_normals = points.map(|shares| normalise(mix(normals, shares)));
-                    let avg_ny = (tri_normals[0][1] + tri_normals[1][1] + tri_normals[2][1]) / 3.0;
-                    let steep = avg_ny < SLOPE_NORMAL_Y;
-                    let (base, surface_id, flags, tex_layer) =
-                        colours.top_surface(n.centre(), x as u32, y as u32, on_road, steep);
-                    mesh.curved_textured(
+            let (_, cell_flags) = n.cell(x, y);
+            let positions = positions(x, y);
+            let normals = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|corner| normal_at(x, y, corner));
+            let posts = corner_cells(x, y);
+            let places = posts.map(|(x, y)| in_world(drawn(x, y)));
+            let (lx, ly) = (x as u32, y as u32);
+            let wet = open_water(cell_flags);
+            for round in [[0, 3, 2], [0, 2, 1]] {
+                let corners = round.map(|i| positions[i]);
+                let normals = round.map(|i| normals[i]);
+                let posts = round.map(|i| posts[i]);
+                let open = || {
+                    if wet {
+                        return colours.bed(setting.kind((x, y)));
+                    }
+                    colours.open_ground(&Piece {
+                        biome: n.centre().biome(lx, ly),
+                        overlay: n.centre().overlay(lx, ly),
+                        border: setting.borders().mix(posts.map(|(x, y)| {
+                            let at = n.in_world(x, y);
+                            (at.x, at.y)
+                        })),
+                        shores: std::array::from_fn(|i| {
+                            setting.shore(posts[i], corners[i][1] / STEP_HEIGHT)
+                        }),
+                        normals_y: normals.map(|normal| normal[1]),
+                    })
+                };
+                let mut whole = None;
+                for (points, on_road) in band.cut(round.map(|i| places[i])) {
+                    let made = colours.made_ground(n.centre(), lx, ly, on_road);
+                    let (grounds, id) = made.unwrap_or_else(|| {
+                        let whole: &Grounds<3> = whole.get_or_insert_with(open);
+                        // The same grounds on a piece of it.
+                        let share = points
+                            .map(|shares| (0..3).map(|i| whole.share[i] * shares[i]).sum::<f32>());
+                        (Grounds { share, ..*whole }, SURFACE_ID_GROUND)
+                    });
+                    mesh.grounded(
                         points.map(|shares| mix(corners, shares)),
-                        tri_normals,
-                        base,
-                        surface_id,
-                        flags,
-                        tex_layer,
+                        points.map(|shares| normalise(mix(normals, shares))),
+                        id,
+                        grounds,
                     );
                 }
             }
@@ -599,120 +712,249 @@ pub fn mesh_chunk(n: &Neighbourhood, colours: &TerrainColours, band: &RoadBand) 
     }
     // The east and south edge of every cell, the chunk's far borders
     // included: the west and north ones belong to the chunks there.
+    let columns: Vec<Column> = (0..=SIDE)
+        .flat_map(|y| (0..=SIDE).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let round = [
+                heights[place(x - 1, y - 1)][2],
+                heights[place(x, y - 1)][3],
+                heights[place(x, y)][0],
+                heights[place(x - 1, y)][1],
+            ];
+            Column::at(n, (x, y), offsets[post(x, y)], round)
+        })
+        .collect();
+    let column = |(x, y): (i32, i32)| &columns[(y * (SIDE + 1) + x) as usize];
     for y in 0..SIDE {
         for x in 0..SIDE {
             let here = heights[place(x, y)];
             let east = heights[place(x + 1, y)];
-            edge_face(
-                &mut mesh,
-                n,
-                colours,
-                ((x, y), (x + 1, y)),
-                (at(x + 1, y, 0.0), at(x + 1, y + 1, 0.0)),
-                (here[1], here[2]),
-                (east[0], east[3]),
-                [1.0, 0.0, 0.0],
-                band.covers(in_world(x + 1, y) + DVec2::new(0.0, 0.5)),
-            );
             let south = heights[place(x, y + 1)];
-            edge_face(
-                &mut mesh,
-                n,
-                colours,
-                ((x, y), (x, y + 1)),
-                (at(x, y + 1, 0.0), at(x + 1, y + 1, 0.0)),
-                (here[3], here[2]),
-                (south[0], south[1]),
-                [0.0, 0.0, 1.0],
-                band.covers(in_world(x, y + 1) + DVec2::new(0.5, 0.0)),
-            );
+            for (b, ends, a_at, b_at, middle) in [
+                (
+                    (x + 1, y),
+                    [(x + 1, y), (x + 1, y + 1)],
+                    (here[1], here[2]),
+                    (east[0], east[3]),
+                    Vec2::new(x as f32 + 1.0, y as f32 + 0.5),
+                ),
+                (
+                    (x, y + 1),
+                    [(x + 1, y + 1), (x, y + 1)],
+                    (here[2], here[3]),
+                    (south[1], south[0]),
+                    Vec2::new(x as f32 + 0.5, y as f32 + 1.0),
+                ),
+            ] {
+                let edge = Edge {
+                    cells: [(x, y), b],
+                    ends,
+                    columns: ends.map(column),
+                    heights: [a_at, b_at],
+                };
+                edge_face(
+                    &mut mesh,
+                    n,
+                    colours,
+                    setting,
+                    &edge,
+                    band.covers(in_world(middle)),
+                );
+            }
         }
     }
     mesh
 }
 
-/// Closes the gap between cell `a` and cell `b` along their shared edge,
-/// from `p` to `q` (positions at height 0), where `a` is at `(ap, aq)` and
-/// `b` at `(bp, bq)` steps. `toward_b` points from `a` to `b`, and
-/// `on_road` is whether the road crosses the edge's middle.
-#[allow(clippy::too_many_arguments)]
+/// A point of the chunk, in cells from its top-left corner, `height` steps
+/// high, in metres.
+fn at(point: Vec2, height: f32) -> [f32; 3] {
+    [
+        point.x * CELL_METRES,
+        height * STEP_HEIGHT,
+        point.y * CELL_METRES,
+    ]
+}
+
+/// The edge two next-door cells share.
+struct Edge<'a> {
+    /// The cells, the second east or south of the first.
+    cells: [(i32, i32); 2],
+    /// The corners at its ends, the first on the left as the second cell sees
+    /// the edge from over it, and their columns.
+    ends: [(i32, i32); 2],
+    columns: [&'a Column; 2],
+    /// How high each cell is at the two ends, in steps.
+    heights: [(f32, f32); 2],
+}
+
+/// Closes the gap between the two cells of `edge`. `on_road` is whether the
+/// road crosses the edge's middle.
 fn edge_face(
     mesh: &mut TerrainMesh,
     n: &Neighbourhood,
     colours: &TerrainColours,
-    (a, b): ((i32, i32), (i32, i32)),
-    (p, q): ([f32; 3], [f32; 3]),
-    (ap, aq): (f32, f32),
-    (bp, bq): (f32, f32),
-    toward_b: [f32; 3],
+    setting: &Setting,
+    edge: &Edge,
     on_road: bool,
 ) {
+    let [(ap, aq), (bp, bq)] = edge.heights;
     if ap == bp && aq == bq {
         return;
     }
+    let [a, b] = edge.cells;
     let (ca, cb) = (n.cell(a.0, a.1), n.cell(b.0, b.1));
     // The face looks out over the lower side.
     let a_higher = ap + aq > bp + bq;
-    let normal = if a_higher {
-        toward_b
-    } else {
-        [-toward_b[0], -toward_b[1], -toward_b[2]]
+    let (high, low) = if a_higher { (a, b) } else { (b, a) };
+    let biome = |(x, y): (i32, i32)| {
+        let (chunk, x, y) = n.locate(x, y);
+        chunk.biome(x, y)
     };
-    let ledge = !cells_join(ca, cb) && ca.0.abs_diff(cb.0) > 1;
-    let (colour, surface_id, flags, tex_layer) = if ledge {
-        (colours.rock, SURFACE_ID_CLIFF, 0, colours.textures.cliff)
+    let (mut grounds, surface_id) = if is_ledge(ca, cb) {
+        (colours.strata(biome(high).or(biome(low))), SURFACE_ID_CLIFF)
     } else {
         // A small step between ground that joins: the lower cell's colour,
         // shaded one extra step darker in the surface shader.
-        let (x, y) = if a_higher { b } else { a };
-        let (chunk, lx, ly) = n.locate(x, y);
-        let (base, id, _, layer) = colours.top_surface(chunk, lx, ly, on_road, true);
-        (base, id, SURFACE_FLAG_SHADE_STEP, layer)
+        let (chunk, x, y) = n.locate(low.0, low.1);
+        let made = colours.made_ground(chunk, x, y, on_road);
+        made.unwrap_or_else(|| {
+            let wet = open_water(n.cell(low.0, low.1).1);
+            let open = if wet {
+                colours.bed(setting.kind(low))
+            } else {
+                colours.open_ground(&Piece {
+                    biome: chunk.biome(x, y),
+                    overlay: chunk.overlay(x, y),
+                    border: None,
+                    shores: std::array::from_fn(|i| {
+                        setting.shore(edge.ends[i % 2], f32::from(n.cell(low.0, low.1).0))
+                    }),
+                    normals_y: [1.0; 3],
+                })
+            };
+            (open, SURFACE_ID_GROUND)
+        })
     };
-    let up = |base: [f32; 3], steps: f32| [base[0], steps * STEP_HEIGHT, base[2]];
+    if surface_id != SURFACE_ID_CLIFF {
+        grounds.share = [grounds.share.iter().sum::<f32>() / 3.0; 3];
+        grounds.flags |= SURFACE_FLAG_SHADE_STEP;
+    }
+    let corner = |end: usize| Vec2::new(edge.ends[end].0 as f32, edge.ends[end].1 as f32);
+    // The line up one end of the face, from its foot to its top.
+    let line = |end: usize, a: f32, b: f32| -> Vec<[f32; 3]> {
+        let points = edge.columns[end].between(a.min(b), a.max(b));
+        points
+            .map(|(height, off)| at(corner(end) + off, height))
+            .collect()
+    };
+    let (mut first, mut second) = (line(0, ap, bp), line(1, aq, bq));
+    let mut close = |corners: [[f32; 3]; 3], flip: bool| {
+        let [a, b, c] = corners;
+        // Wound to be seen from the side it looks out on.
+        let corners = if flip { [a, c, b] } else { corners };
+        let normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+        mesh.grounded(corners, [normalise(normal); 3], surface_id, grounds);
+    };
     let (dp, dq) = (ap - bp, aq - bq);
     if dp * dq < 0.0 {
-        // The two sides cross: two triangles meeting where they do.
+        // The two sides cross: a fan of triangles at each end, meeting where
+        // they do. The far end's looks the other way.
         let t = dp / (dp - dq);
-        let x = [
-            p[0] + (q[0] - p[0]) * t,
-            (ap + (aq - ap) * t) * STEP_HEIGHT,
-            p[2] + (q[2] - p[2]) * t,
-        ];
-        mesh.triangle_textured(
-            [up(p, ap), up(p, bp), x],
-            normal,
-            colour,
-            surface_id,
-            flags,
-            tex_layer,
-        );
-        mesh.triangle_textured(
-            [x, up(q, aq), up(q, bq)],
-            normal,
-            colour,
-            surface_id,
-            flags,
-            tex_layer,
-        );
-    } else {
-        mesh.triangle_textured(
-            [up(p, ap), up(q, aq), up(q, bq)],
-            normal,
-            colour,
-            surface_id,
-            flags,
-            tex_layer,
-        );
-        mesh.triangle_textured(
-            [up(p, ap), up(q, bq), up(p, bp)],
-            normal,
-            colour,
-            surface_id,
-            flags,
-            tex_layer,
-        );
+        let [p, q] = [0, 1].map(|end| corner(end) + edge.columns[end].foot());
+        let x = at(p.lerp(q, t), ap + (aq - ap) * t);
+        for pair in first.windows(2) {
+            close([pair[0], x, pair[1]], dp > 0.0);
+        }
+        for pair in second.windows(2) {
+            close([x, pair[0], pair[1]], dq > 0.0);
+        }
+        return;
     }
+    // Up both ends at once, whichever is less far along.
+    first.dedup();
+    second.dedup();
+    let (mut i, mut j) = (0, 0);
+    while i + 1 < first.len() || j + 1 < second.len() {
+        let up = |i: usize, line: &[[f32; 3]]| match i + 1 < line.len() {
+            true => (i + 1) as f32 / (line.len() - 1) as f32,
+            false => f32::INFINITY,
+        };
+        if up(i, &first) <= up(j, &second) {
+            close([first[i], second[j], first[i + 1]], a_higher);
+            i += 1;
+        } else {
+            close([first[i], second[j], second[j + 1]], a_higher);
+            j += 1;
+        }
+    }
+}
+
+/// The open water on the middle chunk of `n`: a face at its level over the bed
+/// that [`mesh_chunk`] draws, and one down each fall. Empty where there is none.
+pub fn mesh_water(n: &Neighbourhood, colours: &TerrainColours, setting: &Setting) -> TerrainMesh {
+    let mut mesh = TerrainMesh::default();
+    const CORNERS: [(i32, i32); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
+    let drawn = |(x, y): (i32, i32)| Vec2::new(x as f32, y as f32) + shape::offset(n, x, y);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if !open_water(n.cell(x, y).1) {
+                continue;
+            }
+            let levels = CORNERS.map(|corner| water_level(n, (x, y), corner));
+            let beds = corners(n, x, y);
+            let places = CORNERS.map(|(kx, ky)| drawn((x + kx, y + ky)));
+            let biome = n.centre().biome(x as u32, y as u32);
+            let [shallow, deep] = colours.water_of(setting.kind((x, y)), biome);
+            let paint = |colour: u8| Paint {
+                colour,
+                ..Paint::default()
+            };
+            let mut close = |corners: [[f32; 3]; 3], depths: [f32; 3]| {
+                let normal = normalise(cross(
+                    sub(corners[1], corners[0]),
+                    sub(corners[2], corners[0]),
+                ));
+                let grounds = Grounds {
+                    over: paint(shallow),
+                    under: Some(paint(deep)),
+                    share: depths.map(depth_share),
+                    flags: 0,
+                };
+                mesh.grounded(corners, [normal; 3], SURFACE_ID_WATER, grounds);
+            };
+            for round in [[0, 3, 2], [0, 2, 1]] {
+                let corners = round.map(|i| at(places[i], levels[i]));
+                close(corners, round.map(|i| (levels[i] - beds[i]) * STEP_HEIGHT));
+            }
+            // Falls: from the higher of two cells of water to the lower.
+            for (way, [from, to], [a, b]) in [
+                ((1, 0), [1, 2], [0, 3]),
+                ((-1, 0), [3, 0], [2, 1]),
+                ((0, 1), [2, 3], [1, 0]),
+                ((0, -1), [0, 1], [3, 2]),
+            ] {
+                let next = (x + way.0, y + way.1);
+                let there = n.cell(next.0, next.1);
+                if !open_water(there.1) || there.0 >= n.cell(x, y).0 {
+                    continue;
+                }
+                let low = [a, b].map(|i| water_level(n, next, CORNERS[i]));
+                if low == [levels[from], levels[to]] {
+                    continue;
+                }
+                let [p, q] = [places[from], places[to]];
+                // Falling water hides what is behind it.
+                let white = [DEPTH_TOLD.1; 3];
+                close([at(p, levels[from]), at(p, low[0]), at(q, low[1])], white);
+                close(
+                    [at(p, levels[from]), at(q, low[1]), at(q, levels[to])],
+                    white,
+                );
+            }
+        }
+    }
+    mesh
 }
 
 #[cfg(test)]

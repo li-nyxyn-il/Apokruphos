@@ -23,7 +23,12 @@ fn block(gen: &WorldGen, corner: ChunkCoord) -> (Vec<[[f32; 3]; 3]>, usize) {
             )
         })
         .unwrap();
-        let mesh = mesh_chunk(&n, &colours, &RoadBand::near(&gen.roads, coord));
+        let mesh = mesh_chunk(
+            &n,
+            &colours,
+            &RoadBand::near(&gen.roads, coord),
+            &Setting::of(&n, gen.seed, &gen.maps),
+        );
         // Faces are the triangles with a level normal.
         ledges += mesh
             .indices
@@ -178,6 +183,7 @@ fn gentle_ground_is_lit_smoothly_over_a_chunks_border() {
             &n,
             &TerrainColours::new(&palette, &gen.maps.table),
             &RoadBand::default(),
+            &Setting::of(&n, gen.seed, &gen.maps),
         );
         (n, mesh)
     });
@@ -221,6 +227,7 @@ fn tiles_hold_every_triangle_once() {
         &n,
         &TerrainColours::new(&palette, &gen.maps.table),
         &RoadBand::near(&gen.roads, coord),
+        &Setting::of(&n, gen.seed, &gen.maps),
     );
     let tiles = mesh.tiles(16.0);
     assert!(tiles.len() >= 16, "{} tiles", tiles.len());
@@ -308,4 +315,150 @@ fn an_overlay_colours_the_ground_in_place_of_its_biome() {
         colours.biomes[maphlia.unwrap()]
     );
     assert_eq!(colours.ground(None, None), colours.unpainted);
+}
+
+/// The chunks of the slice's roads that hold a cell like `wanted`, each with its
+/// neighbours and its setting.
+fn chunks_with(
+    gen: &WorldGen,
+    wanted: impl Fn(&Neighbourhood, i32, i32) -> bool,
+) -> Vec<(Neighbourhood, Setting)> {
+    let mut found = Vec::new();
+    for line in &gen.roads.lines {
+        let track = RoadTrack::of(line);
+        for share in 0..40 {
+            let coord = track.cell_at(track.length() * share / 40).chunk();
+            let n = Neighbourhood::gather(coord, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+            if (0..SIDE).any(|y| (0..SIDE).any(|x| wanted(&n, x, y))) {
+                let setting = Setting::of(&n, gen.seed, &gen.maps);
+                found.push((n, setting));
+            }
+            if found.len() >= 4 {
+                return found;
+            }
+        }
+    }
+    found
+}
+
+/// A ledge is drawn in the rock of its region, looks out over the lower ground,
+/// and is worn: not every face of it stands upright.
+#[test]
+fn a_ledge_is_its_regions_rock_and_worn_back() {
+    let gen = slice_ground();
+    let colours = TerrainColours::new(&Palette::bundled(), &gen.maps.table);
+    let ledge = |n: &Neighbourhood, x: i32, y: i32| {
+        n.cell(x, y).0.abs_diff(n.cell(x + 1, y).0) > 3 && is_ledge(n.cell(x, y), n.cell(x + 1, y))
+    };
+    let chunks = chunks_with(&gen, ledge);
+    assert!(!chunks.is_empty(), "there are ledges by the roads");
+    let (mut faces, mut leaning) = (0, 0);
+    for (n, setting) in &chunks {
+        let mesh = mesh_chunk(n, &colours, &RoadBand::default(), setting);
+        let rocks: Vec<u8> = (0..SIDE * SIDE)
+            .flat_map(|i| colours.rock_of(n.centre().biome((i % SIDE) as u32, (i / SIDE) as u32)))
+            .chain((0..gen.maps.table.biomes.len()).flat_map(|i| colours.rock_of(Some(i))))
+            .map(|paint| paint.colour)
+            .collect();
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|v| v as usize);
+            if mesh.surface_ids[a] != SURFACE_ID_CLIFF {
+                continue;
+            }
+            faces += 1;
+            assert!(rocks.contains(&mesh.colours[a]));
+            let normal = mesh.normals[a];
+            leaning += i32::from(normal[1].abs() > 0.02);
+            let wound = normalise(cross(
+                sub(mesh.positions[b], mesh.positions[a]),
+                sub(mesh.positions[c], mesh.positions[a]),
+            ));
+            let along: f32 = (0..3).map(|i| wound[i] * normal[i]).sum();
+            assert!(along > 0.99, "it is seen from the side it is lit on");
+            // A little way out from the face is over lower ground than behind.
+            let middle: [f32; 3] = std::array::from_fn(|i| {
+                (mesh.positions[a][i] + mesh.positions[b][i] + mesh.positions[c][i]) / 3.0
+            });
+            let level = |far: f32| {
+                let at = |i: usize| ((middle[i] + normal[i] * far) / CELL_METRES).floor() as i32;
+                n.cell(at(0), at(2)).0
+            };
+            let flat = normal[0].hypot(normal[2]);
+            if flat > 0.9 && (1.0..62.0).contains(&middle[0]) && (1.0..62.0).contains(&middle[2]) {
+                assert!(level(1.0) <= level(-1.0), "at {middle:?}");
+            }
+        }
+    }
+    assert!(
+        faces > 0 && leaning * 2 > faces,
+        "{leaning} of {faces} lean"
+    );
+}
+
+/// Water lies over a bed: its mesh covers the chunk's cells of open water and
+/// no others, nowhere under the bed, is nothing at the shore, and falls with
+/// its river.
+#[test]
+fn water_lies_over_its_bed_and_runs_out_at_the_shore() {
+    let gen = slice_ground();
+    let colours = TerrainColours::new(&Palette::bundled(), &gen.maps.table);
+    let chunks = chunks_with(&gen, |n, x, y| open_water(n.cell(x, y).1));
+    assert!(!chunks.is_empty(), "there is water by the roads");
+    for (n, setting) in &chunks {
+        let water = mesh_water(n, &colours, setting);
+        let cells = || (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y)));
+        let wet = cells().filter(|&(x, y)| open_water(n.cell(x, y).1)).count();
+        let level = water
+            .normals
+            .iter()
+            .filter(|normal| normal[1] > 0.5)
+            .count();
+        assert!(level >= wet * 6, "{level} corners on {wet} cells");
+        assert!(water.surface_ids.iter().all(|&id| id == SURFACE_ID_WATER));
+        let mut deepest = 0.0_f32;
+        for under in &water.unders {
+            let share = under.expect("water tells its depth").share;
+            let depth = DEPTH_TOLD.0 + share * (DEPTH_TOLD.1 - DEPTH_TOLD.0);
+            deepest = deepest.max(depth);
+        }
+        assert!(deepest > 0.4, "{deepest} m");
+        for (x, y) in cells().filter(|&(x, y)| open_water(n.cell(x, y).1)) {
+            for (i, corner) in [(0, 0), (1, 0), (1, 1), (0, 1)].into_iter().enumerate() {
+                let depth = water_level(n, (x, y), corner) - corners(n, x, y)[i];
+                let round = [(-1, -1), (0, -1), (-1, 0), (0, 0)]
+                    .map(|(dx, dy)| n.cell(x + corner.0 + dx, y + corner.1 + dy));
+                if round.iter().all(|cell| open_water(cell.1)) {
+                    assert!(depth > -0.01, "({x}, {y}) {corner:?}: {depth}");
+                } else {
+                    assert!(depth < 1.0, "({x}, {y}) {corner:?}: {depth}");
+                }
+            }
+        }
+    }
+}
+
+/// Two grounds that meet are drawn alike on both sides of a chunk's border: what
+/// a corner shows of each depends on the world alone.
+#[test]
+fn shores_and_borders_run_on_over_a_chunks_edge() {
+    let gen = slice_ground();
+    let chunks = chunks_with(&gen, |n, x, y| open_water(n.cell(x, y).1));
+    let mut shores = 0;
+    for (n, setting) in &chunks {
+        let coord = n.centre().coord;
+        let east = ChunkCoord::new(coord.x + 1, coord.y);
+        let there = Neighbourhood::gather(east, |c| Some(Arc::new(gen.chunk(c)))).unwrap();
+        let there = Setting::of(&there, gen.seed, &gen.maps);
+        for y in 0..=SIDE {
+            let (a, b) = (setting.shore((SIDE, y), 40.0), there.shore((0, y), 40.0));
+            // Each looks a chunk out, past any shore's reach.
+            if let (Some(a), Some(b)) = (a, b) {
+                if a.out < 50.0 {
+                    shores += 1;
+                    assert!((a.out - b.out).abs() < 0.1, "row {y}: {a:?} and {b:?}");
+                }
+            }
+        }
+    }
+    assert!(shores > 0);
 }

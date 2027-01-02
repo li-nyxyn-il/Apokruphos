@@ -63,7 +63,11 @@ fn real() -> (WorldFile, WorldMaps) {
     let file = parse_world_file(&read_world_dir(&dir).unwrap()).unwrap();
     let maps = WorldMaps::read(&dir.join("maps")).unwrap();
     let base = survey_base(&dir.join("maps")).unwrap();
-    assert_eq!(maps.streams.base(), Some(base.as_str()), "survey them again");
+    assert_eq!(
+        maps.streams.base(),
+        Some(base.as_str()),
+        "survey them again"
+    );
     let maps = maps.with_world(&file);
     (file, maps)
 }

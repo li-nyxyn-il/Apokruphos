@@ -342,7 +342,8 @@ impl EditorState {
         match doc.save_ground(&dir, &ground, factions, &self.disk) {
             Ok(written) if written.is_empty() => {}
             Ok(_) => {
-                self.status.push_str(" The towns there have the new ground.");
+                self.status
+                    .push_str(" The towns there have the new ground.");
                 self.read_back(&dir, context);
             }
             Err(why) => self.status.push_str(&format!(

@@ -99,7 +99,12 @@ impl ProcessManager {
             .join("\n")
     }
 
-    pub fn push_note(&mut self, source: impl Into<String>, kind: LineKind, text: impl Into<String>) {
+    pub fn push_note(
+        &mut self,
+        source: impl Into<String>,
+        kind: LineKind,
+        text: impl Into<String>,
+    ) {
         self.push_line(LogLine {
             source: source.into(),
             kind,

@@ -282,8 +282,7 @@ impl Banks {
     pub fn shape(self, natural: i64) -> i64 {
         // The floor last: at a bend of a steep river the bank has water above
         // and below it, and holds in the higher.
-        self.water
-            .unwrap_or(natural.min(self.roof).max(self.floor))
+        self.water.unwrap_or(natural.min(self.roof).max(self.floor))
     }
 }
 
@@ -331,6 +330,15 @@ impl Water {
         let mut wet = false;
         self.near(cell, least, |hold| wet |= hold.at.off <= 0);
         wet
+    }
+
+    /// True when a cell is in a lake.
+    pub(crate) fn still(&self, cell: WorldCell) -> bool {
+        let mut still = false;
+        self.near(cell, 0, |hold| {
+            still |= hold.at.off <= 0 && matches!(hold.whose, Whose::Lake(_));
+        });
+        still
     }
 
     /// The nearest point of a river's course or a lake's shore within `reach`
@@ -519,7 +527,12 @@ pub(crate) fn off_line(cell: WorldCell, a: WorldCell, b: WorldCell) -> (i64, i64
 }
 
 /// The blocks of `size` cells within `reach` cells of a line.
-pub(crate) fn near_blocks(a: WorldCell, b: WorldCell, reach: i32, size: i32) -> impl Iterator<Item = Block> {
+pub(crate) fn near_blocks(
+    a: WorldCell,
+    b: WorldCell,
+    reach: i32,
+    size: i32,
+) -> impl Iterator<Item = Block> {
     let span =
         |a: i32, b: i32| (a.min(b) - reach).div_euclid(size)..=(a.max(b) + reach).div_euclid(size);
     // From a block's middle to its corner is under three quarters its side.

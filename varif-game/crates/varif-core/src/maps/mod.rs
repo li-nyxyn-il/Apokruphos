@@ -737,6 +737,30 @@ pub struct WorldMaps {
     pub landforms: Landforms,
 }
 
+/// What kind of water a cell holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WaterKind {
+    /// Running water: a river or a stream.
+    #[default]
+    River,
+    /// Still water: a lake or a pond.
+    Lake,
+    Sea,
+}
+
+impl WaterKind {
+    pub const ALL: [WaterKind; 3] = [WaterKind::River, WaterKind::Lake, WaterKind::Sea];
+
+    /// Its key in `data/render/transitions.ron`.
+    pub fn key(self) -> &'static str {
+        match self {
+            WaterKind::River => "river",
+            WaterKind::Lake => "lake",
+            WaterKind::Sea => "sea",
+        }
+    }
+}
+
 /// A decoded PNG, before it is checked as a height or biome map.
 struct Image {
     width: u32,

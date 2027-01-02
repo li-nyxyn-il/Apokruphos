@@ -130,11 +130,7 @@ impl LauncherApp {
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (badge_fill, badge_stroke, badge_text) = if running > 0 {
-                            (
-                                CLIFF_TEAL,
-                                BLUE_MID,
-                                format!("{running} running"),
-                            )
+                            (CLIFF_TEAL, BLUE_MID, format!("{running} running"))
                         } else {
                             (LACE_BLACK, BRONZE_DARK, "Idle".to_string())
                         };
@@ -329,7 +325,11 @@ impl LauncherApp {
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Build Profile:").strong().color(ORNAMENT_GOLD));
+                    ui.label(
+                        RichText::new("Build Profile:")
+                            .strong()
+                            .color(ORNAMENT_GOLD),
+                    );
                     if self.workspace.is_workspace() {
                         if ui
                             .selectable_value(
@@ -424,7 +424,9 @@ impl LauncherApp {
                     }
                     if ui
                         .button("Survey Water")
-                        .on_hover_text("Regenerate streams.bin from the height map (best in Release)")
+                        .on_hover_text(
+                            "Regenerate streams.bin from the height map (best in Release)",
+                        )
                         .clicked()
                     {
                         self.run_cli_tool(ctx, CliTool::SurveyWater);
@@ -515,11 +517,17 @@ impl LauncherApp {
                 ui.add_space(6.0);
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Custom varif-cli:").size(12.0).color(ORNAMENT_GOLD));
+                    ui.label(
+                        RichText::new("Custom varif-cli:")
+                            .size(12.0)
+                            .color(ORNAMENT_GOLD),
+                    );
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.custom_cli_args)
                             .desired_width((ui.available_width() - 70.0).max(160.0))
-                            .hint_text("e.g. bench-ai 50   or   sim-arms 200   or   check-data data"),
+                            .hint_text(
+                                "e.g. bench-ai 50   or   sim-arms 200   or   check-data data",
+                            ),
                     );
                     let enter =
                         response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -558,7 +566,11 @@ impl LauncherApp {
                             ctx.copy_text(self.runner.all_log_text());
                         }
                         ui.checkbox(&mut self.auto_scroll, "Auto-scroll");
-                        if self.runner.jobs().iter().any(|j| j.status != JobStatus::Running)
+                        if self
+                            .runner
+                            .jobs()
+                            .iter()
+                            .any(|j| j.status != JobStatus::Running)
                             && ui.small_button("Dismiss finished").clicked()
                         {
                             self.runner.prune_finished();
@@ -574,7 +586,9 @@ impl LauncherApp {
                         for job in self.runner.jobs() {
                             let (fill, border, suffix) = match job.status {
                                 JobStatus::Running => (CLIFF_TEAL, BLUE_MID, "running".to_string()),
-                                JobStatus::Exited(0) => (LACE_BLACK, VALLEY_GREEN, "done".to_string()),
+                                JobStatus::Exited(0) => {
+                                    (LACE_BLACK, VALLEY_GREEN, "done".to_string())
+                                }
                                 JobStatus::Exited(code) => {
                                     (HEARTH_DARK, CLOAK_MID, format!("exit {code}"))
                                 }

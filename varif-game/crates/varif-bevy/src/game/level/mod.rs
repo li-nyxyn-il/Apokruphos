@@ -56,6 +56,23 @@ pub(super) fn gait(world: &VarifWorld) -> f32 {
     }
 }
 
+/// How much of its speed the party keeps in the water where it stands, `offset`
+/// from the middle of its cell: the deeper, the less, and less of it lost on
+/// horseback. 1 on dry ground.
+pub(super) fn wading(world: &VarifWorld, bubble: &ActiveBubble, offset: Vec2) -> f32 {
+    let Some((bubble, party)) = bubble.0.as_ref().zip(bubble.party_cell()) else {
+        return 1.0;
+    };
+    let mounted = world.away() && world.travel_mode == TravelMode::Horse;
+    // What the bubble does not know is taken for the cell itself, far from here.
+    let here = bubble.cell(party).unwrap_or_default();
+    let look = |x: i32, y: i32| bubble.cell(party.offset(x, y)).unwrap_or(here);
+    let inside = (offset.x + 0.5, offset.y + 0.5);
+    let depth = crate::wading::water_depth_at(look, (0, 0), inside, party);
+    let water = &crate::wading::bundled_transitions().water_depth;
+    water.wading_speed(depth, mounted)
+}
+
 /// The generated world (`WorldGen`) for the active [`WorldGeneration`], shared
 /// between [`LevelPlugin`] (for [`Bubble`] drop-in / stepping / pull-out) and
 /// the 3D ground renderer so it is built once per world.
@@ -636,7 +653,8 @@ fn read_level_keys(
     if let Some(pace) = super::skirmish::pace(&game.0, skirmish.as_deref(), sprint) {
         let yaw = rig.as_deref().map_or(0.0, |r| r.yaw);
         if let Some(way) = way_pressed(keys, yaw).filter(|_| pace > 0.0 && !pages.any()) {
-            let far = WALK_CELLS_PER_SECOND * pace * time.delta_secs();
+            let slowed = wading(&game.0, &bubble, walk.offset);
+            let far = WALK_CELLS_PER_SECOND * pace * slowed * time.delta_secs();
             walk.way = Some(way);
             // The fight's own clock runs, so the steps cost nothing.
             let steps = walk.stride(far, |_, _| Some(way * far), |_| Some(0));
@@ -707,7 +725,9 @@ fn read_level_keys(
         return;
     };
     let pace = settings.as_deref().copied().unwrap_or_default().walk_pace();
-    let rate = WALK_CELLS_PER_SECOND * gait(&game.0) * if sprint { pace as f32 } else { 1.0 };
+    let slowed = wading(&game.0, &bubble, walk.offset);
+    let rate =
+        WALK_CELLS_PER_SECOND * gait(&game.0) * slowed * if sprint { pace as f32 } else { 1.0 };
     let far = rate * time.delta_secs();
     if let Some(mut plan) = plan.filter(|plan| plan.is_showing()) {
         plan.shift(way * far);

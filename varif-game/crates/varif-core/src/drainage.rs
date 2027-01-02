@@ -27,8 +27,8 @@ use std::sync::Mutex;
 
 use crate::chunk::{natural_coarse, natural_ground};
 use crate::data::WorldFile;
-use crate::knowledge::MapCell;
 use crate::edits::height_base;
+use crate::knowledge::MapCell;
 use crate::maps::{WorldMaps, HEIGHT_PNG, LANDFORMS};
 use crate::rng::{derive, DOMAIN_GROUND};
 use crate::space::WorldCell;
@@ -408,7 +408,10 @@ impl Survey {
 
     fn next(&self, at: u32, way: u8) -> Option<usize> {
         let (dx, dy) = *WAYS.get(usize::from(way))?;
-        let (x, y) = (at as i32 % self.wide as i32 + dx, at as i32 / self.wide as i32 + dy);
+        let (x, y) = (
+            at as i32 % self.wide as i32 + dx,
+            at as i32 / self.wide as i32 + dy,
+        );
         let inside = x >= 0 && y >= 0 && x < self.wide as i32 && y < self.tall as i32;
         inside.then(|| y as usize * self.wide + x as usize)
     }
@@ -431,9 +434,7 @@ impl Survey {
         let (wide, tall, maps) = (self.wide, self.tall, &self.maps);
         let grid = maps.height.grid;
         let half = grid.cells_per_pixel() / 2;
-        let middle = |x: usize, y: usize| {
-            grid.pixel_origin(x as u32, y as u32).offset(half, half)
-        };
+        let middle = |x: usize, y: usize| grid.pixel_origin(x as u32, y as u32).offset(half, half);
         let mut bare = by_rows(wide, tall, |x, y| {
             if maps.height.metres(x as u32, y as u32) <= 0 {
                 return 0;
@@ -527,21 +528,13 @@ impl Survey {
             pixel(least)..=pixel(most)
         };
         let rows = span(|c| c.1, grid.offset.1, self.tall);
-        rows.flat_map(|y| {
-            span(|c| c.0, grid.offset.0, self.wide).map(move |x| (x, y))
-        })
-        .map(|(x, y)| y as u32 * self.wide as u32 + x as u32)
-        .collect()
+        rows.flat_map(|y| span(|c| c.0, grid.offset.0, self.wide).map(move |x| (x, y)))
+            .map(|(x, y)| y as u32 * self.wide as u32 + x as u32)
+            .collect()
     }
 
     /// The ponds and lakes, none touching another.
-    fn ponds(
-        &self,
-        hollows: &[(u32, u16)],
-        order: &[u32],
-        rain: &[u32],
-        source: u32,
-    ) -> Vec<Pond> {
+    fn ponds(&self, hollows: &[(u32, u16)], order: &[u32], rain: &[u32], source: u32) -> Vec<Pond> {
         // Where one may lie, and how deep at most.
         let mut spots: Vec<(u32, i32)> = Vec::new();
         for &(at, deep) in hollows {
@@ -566,10 +559,11 @@ impl Survey {
                 spots.push((at, 2));
             }
         }
-        let mut ponds: Vec<Pond> = by_items(&spots, |&(at, deep)| self.pond(at, deep, rain[at as usize]))
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut ponds: Vec<Pond> =
+            by_items(&spots, |&(at, deep)| self.pond(at, deep, rain[at as usize]))
+                .into_iter()
+                .flatten()
+                .collect();
         // The widest first, and no other where one lies.
         ponds.sort_by_key(|pond| (std::cmp::Reverse(pond.reach), pond.at));
         let mut taken = vec![false; rain.len()];

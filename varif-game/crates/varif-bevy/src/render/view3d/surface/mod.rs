@@ -11,7 +11,7 @@
 //! palette.
 //!
 //! The CPU reference functions ([`world_texel`], [`texel_noise_shift`],
-//! [`surface_albedo`], [`water_albedo`]) mirror `surface.wesl` exactly so
+//! [`surface_albedo`], [`water_albedo`]) mirror `surface.wesl` and `dither.wesl` exactly so
 //! texel stability and palette compliance can be tested headless.
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
@@ -27,24 +27,29 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use std::path::{Path, PathBuf};
 use varif_core::{
-    parse_materials, ChunkCoord, Finish, Material, Materials, SurfaceKind, CHUNK_SIZE,
-    MIN_ROUGHNESS,
+    parse_materials, ChunkCoord, Finish, Material, Materials, SurfaceKind, WaterAppearance,
+    CHUNK_SIZE, MIN_ROUGHNESS,
 };
 
 use super::clouds::Clouds;
 use super::far::FarTerrain;
 use super::ground::GroundOrigin;
 use super::lighting::{LightingDebug, LightingState};
+use super::terrain::Under;
 use super::terrain_textures::{SurfaceTexturesGpu, TILE_SIZE_ROWS};
 use super::woods::painted_from;
 use crate::render::palette::{LightMode, Palette};
 use crate::settings::Settings;
+use crate::wading::bundled_transitions;
 
 /// Embedded path for the surface fragment shader.
 pub const SURFACE_SHADER_PATH: &str = "varif_bevy/view3d/surface.wesl";
 
 /// The surface fragment shader source.
-pub const SURFACE_SHADER_SOURCE: &str = include_str!("../surface.wesl");
+pub const SURFACE_SHADER_SOURCE: &str = concat!(
+    include_str!("../surface.wesl"),
+    include_str!("../dither.wesl")
+);
 
 // --- Surface material and object IDs (spec §1.2, §3.4) ----------------------
 // 0 = sky / no surface. 1..=255 = terrain materials. 256..=65535 = objects
@@ -91,6 +96,17 @@ pub const SURFACE_FLAG_SHADE_STEP: u8 = 2;
 /// A model made in Blender ([`super::models`]): its colours, finish and glow
 /// are its own textures'.
 pub const SURFACE_FLAG_OWN_LOOK: u8 = 8;
+/// The texture is turned to the surface's own palette colour, and gives only
+/// its light and dark.
+pub const SURFACE_FLAG_TINT: u8 = 4;
+/// The same for the ground under it ([`super::terrain::Under`]).
+pub const SURFACE_FLAG_TINT_UNDER: u8 = 16;
+/// Bare rock: how much of the ground under it shows goes by the height, in
+/// level strata, and not by its share.
+pub const SURFACE_FLAG_STRATA: u8 = 32;
+/// Water that hides what is under it whatever its depth: the far terrain's, which
+/// has no bed.
+pub const SURFACE_FLAG_SOLID: u8 = 64;
 
 /// World-anchored terrain texel density (texels per metre). 4 t/m = 0.25 m
 /// texels, dividing `CHUNK_METRES = 64 m` evenly (256 texels per chunk).
@@ -250,6 +266,32 @@ pub struct PixelBaseUniform {
     pub woods: Vec4,
     /// What metal mirrors: [`LightingState::mirrored`].
     pub mirrored: [Vec4; 3],
+    /// Water: x, y: how deep it is when it begins to hide its bed and when it
+    /// has, in metres; z: 1 when it is solid, in bands of colour; w unused.
+    pub water: Vec4,
+}
+
+/// What of [`PixelBaseUniform`] the surface ID pass needs to leave out the same
+/// shallow water.
+#[derive(Resource, ExtractResource, Clone, Copy, Debug, Default, PartialEq)]
+#[extract_app(bevy::render::RenderApp)]
+pub struct WaterSeen {
+    /// [`PixelBaseUniform::water`].
+    pub look: Vec4,
+    pub origin_texels: IVec2,
+    pub texels_per_metre: f32,
+}
+
+/// [`PixelBaseUniform::water`], from `transitions.ron`.
+pub fn water_look() -> Vec4 {
+    let water = &bundled_transitions().water_depth;
+    let solid = water.appearance == WaterAppearance::OpaqueDepthBands;
+    Vec4::new(
+        water.clear_above_m,
+        water.opaque_below_m,
+        f32::from(u8::from(solid)),
+        0.0,
+    )
 }
 
 impl PixelBaseUniform {
@@ -282,6 +324,7 @@ impl PixelBaseUniform {
             tile_sizes: [Vec4::splat(3.0); TILE_SIZE_ROWS],
             woods: Vec4::ZERO,
             mirrored: [Vec4::ZERO; 3],
+            water: water_look(),
         }
     }
 
@@ -355,9 +398,13 @@ impl PixelBaseUniform {
 
 // --- Water (step 61, spec §4.2) ------------------------------------------------
 
-/// Where the eye's ray meets water closer to the surface than this sine
-/// (about 11.5°), the water shows the sky: one step lighter. PLACEHOLDER.
-pub const GRAZING_SIN: f32 = 0.2;
+/// The sines of the angles between the eye's ray and the water from which it
+/// shows the sky (about 20 degrees), and by which it shows all it will (3).
+/// Between, the sky comes in by degrees: where it began at one angle there was
+/// a ring on the water round the viewer. PLACEHOLDER.
+pub const GRAZING_SIN: (f32, f32) = (0.35, 0.05);
+/// The most of a water's texels that show the sky. PLACEHOLDER.
+pub const GRAZING_MOST: f32 = 0.5;
 /// How far from the eye water glints, in metres: about where a 0.25 m texel
 /// shrinks below one canvas pixel at the 60° view. PLACEHOLDER.
 pub const GLINT_REACH: f32 = 150.0;
@@ -403,13 +450,40 @@ pub fn water_glint(tx: i32, tz: i32, step: u32, chance: u32) -> bool {
     h < chance
 }
 
-/// The base colour `surface.wesl` gives a water sample seen from `eye`, as a
-/// palette index: [`surface_albedo`]'s, a step lighter at a grazing angle,
-/// and the ramp's top step where it glints. The water lies flat.
+/// How many of its 16 neighbours in a 4 by 4 square of world texels come
+/// before this one, as a share: where a mix of more than this shows its second
+/// colour. `bayer` in `dither.wesl`.
+pub fn bayer(tx: i32, tz: i32) -> f32 {
+    const ORDER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    let place = ORDER[tz.rem_euclid(4) as usize][tx.rem_euclid(4) as usize];
+    (f32::from(place) + 0.5) / 16.0
+}
+
+/// How much of water `depth` metres deep hides its bed, by
+/// [`PixelBaseUniform::water`]. `water_hides` in `dither.wesl`.
+pub fn water_hides(look: Vec4, depth: f32) -> f32 {
+    if look.z > 0.5 {
+        return f32::from(u8::from(depth > 0.0));
+    }
+    ((depth - look.x) / (look.y - look.x)).clamp(0.0, 1.0)
+}
+
+/// How much of the water shows the sky, for the sine of the angle the eye's ray
+/// meets it at.
+pub fn grazing(sine: f32) -> f32 {
+    let t = ((GRAZING_SIN.0 - sine) / (GRAZING_SIN.0 - GRAZING_SIN.1)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * GRAZING_MOST
+}
+
+/// The base colour `surface.wesl` gives a water sample `depth` metres deep seen
+/// from `eye`, near enough that a texel is no smaller than a canvas pixel, as a
+/// palette index: the `deep` colour or the `shallow` by its depth and the
+/// angle it is seen at, and the top step of the shallow's ramp where it glints.
+/// The water lies flat.
 pub fn water_albedo(
     palette: &Palette,
-    base_swatch: u8,
-    world_pos: Vec3,
+    (shallow, deep): (u8, u8),
+    (world_pos, depth): (Vec3, f32),
     eye: Vec3,
     origin: ChunkCoord,
     lighting: &SurfaceLighting,
@@ -418,7 +492,7 @@ pub fn water_albedo(
     let to_eye = eye - world_pos;
     let dist = to_eye.length();
     let v = to_eye / dist.max(1e-4);
-    let grazing = i32::from(v.y < GRAZING_SIN);
+    let [tx, _, tz] = world_texel(world_pos, lighting.texels_per_metre, origin_texels(origin));
     if glints.chance > 0 && dist < GLINT_REACH {
         let sun = lighting.sun_dir.normalize_or(Vec3::Y);
         let chance = if (-v).reflect(Vec3::Y).dot(sun) > GLITTER_COS {
@@ -426,12 +500,17 @@ pub fn water_albedo(
         } else {
             glints.chance
         };
-        let [tx, _, tz] = world_texel(world_pos, lighting.texels_per_metre, origin_texels(origin));
-        if water_glint(tx, tz, glints.step, chance) {
-            return palette.shift(base_swatch, i32::from(u8::MAX));
+        // Fewer and fewer toward the end of their reach.
+        let fade = ((GLINT_REACH - dist) / (GLINT_REACH * 0.5)).min(1.0);
+        if water_glint(tx, tz, glints.step, (chance as f32 * fade) as u32) {
+            return palette.shift(shallow, i32::from(u8::MAX));
         }
     }
-    palette.shift(base_swatch, grazing)
+    let deepness = (depth / water_look().y).clamp(0.0, 1.0) * (1.0 - grazing(v.y));
+    match deepness > bayer(tx, tz) {
+        true => deep,
+        false => shallow,
+    }
 }
 
 /// World-texel offset of `origin`'s top-left corner, using wrapping `i32`
@@ -547,6 +626,25 @@ pub fn pack_leaf(palette: &Palette, swatch_index: u8) -> f32 {
     (place + 1) as f32
 }
 
+/// How many bits of a packed vertex's first number are its ramp, and where the
+/// texture layer of its second ground begins: 20 bits in all, which every
+/// graphics card carries over a triangle without one going astray.
+pub const UNDER_SHIFT: u32 = 6;
+pub const UNDER_LAYER_SHIFT: u32 = 14;
+/// How far from one base step toward the next the whole of a share goes.
+pub const SHARE_SPAN: f32 = 0.75;
+
+/// A vertex packed by [`pack_surface_vertex_textured`] with the ground `under`
+/// it: the ramp's number holds its place in the ramp texture, from 1, and its
+/// texture layer, and the base step's holds its share.
+pub fn with_under(mut packed: [f32; 4], palette: &Palette, under: Under) -> [f32; 4] {
+    let place = pack_leaf(palette, under.colour) as u32;
+    let layer = u32::from(under.layer);
+    packed[0] += ((place << UNDER_SHIFT) | (layer << UNDER_LAYER_SHIFT)) as f32;
+    packed[1] += under.share.clamp(0.0, 1.0) * SHARE_SPAN;
+    packed
+}
+
 /// A vertex packed by [`pack_surface_vertex`], made of `material`.
 pub fn with_material(mut packed: [f32; 4], material: Material) -> [f32; 4] {
     let place = Material::ALL.iter().position(|&m| m == material);
@@ -596,6 +694,7 @@ pub(crate) fn sync_surface_uniform(
     origin: Option<Res<super::ground::GroundOrigin>>,
     terrain_material: Option<Res<super::ground::TerrainMaterial>>,
     mut materials: ResMut<Assets<SurfaceMaterial>>,
+    mut water: ResMut<WaterSeen>,
 ) {
     if terrain_material.is_none() {
         return;
@@ -616,6 +715,11 @@ pub(crate) fn sync_surface_uniform(
     if let Some(textures) = look.textures_gpu.as_deref() {
         wanted = wanted.with_textures(textures);
     }
+    water.set_if_neq(WaterSeen {
+        look: wanted.water,
+        origin_texels: wanted.origin_texels,
+        texels_per_metre: wanted.texels_per_metre,
+    });
     let stale: Vec<AssetId<SurfaceMaterial>> = (materials.iter())
         .filter(|(_, material)| material.extension.uniform != wanted)
         .map(|(id, _)| id)

@@ -1,0 +1,88 @@
+// How one ground runs into the next in the 3D view: shores, beaches and banks,
+// biome borders, regional rock, and how deep and how clear the water is
+// (Notion, "Terrain Render Smoothing & Water Spec" and "Art Spec: Playtest
+// Notes 1/1/27", sections 1, 4 and 5). Only the view reads this file, and the
+// speed of a walker in water; the rules in varif-core never do.
+//
+// Every number is a PLACEHOLDER: Casimir, 2 Jan 2027, wants to see the proposed
+// numbers in the game before changing them. Colours are palette-v2.5's.
+(
+    format: 1,
+
+    // appearance: ClarityByDepth shows the bed through shallow water, in an
+    // ordered dither. OpaqueDepthBands is the fallback: solid water in steps
+    // of colour by depth.
+    water_depth: (
+        appearance: ClarityByDepth,
+        clear_above_m: 0.15,
+        opaque_below_m: 1.50,
+        // A stream that can be waded: its bed from a cell out to midstream.
+        shallow_m: (0.55, 0.85),
+        // Water that can not. deep_bed_m is usual; it wanders within deep_m.
+        deep_m: (1.80, 3.50),
+        deep_bed_m: 2.50,
+        // How fast a walker goes in water wade_full_m deep or deeper, of their
+        // pace on dry ground, and a rider (Casimir: horses wade faster).
+        wade_full_m: 0.80,
+        wade_min_speed_scale: 0.60,
+        wade_min_speed_scale_mounted: 0.80,
+    ),
+
+    // The colours of each kind of water, shallow and deep.
+    water_colours: {
+        "river": ("#6D7A65", "#44433A"),
+        "lake": ("#AEBACB", "#1E465C"),
+        "sea": ("#AEBACB", "#1E465C"),
+        "ptormyk_lake": ("#4779B4", "#17346E"),
+    },
+
+    // The ground by each kind of water. wet and dry reach out_m from the water,
+    // while no higher than up_m over it. From there to fade it runs into the
+    // biome's own ground. The bed is the wet ground's. Ground too steep for a
+    // beach is rock.
+    water_bands: {
+        "lake": (
+            wet: (colour: "#513F29", texture: "brown_mud_03", out_m: 2.0, up_m: 0.5),
+            dry: (colour: "#8C6F45", texture: "ganges_river_pebbles", out_m: 8.0, up_m: 1.5),
+            fade: (out_m: 14.0, up_m: 3.0),
+        ),
+        "sea": (
+            wet: (colour: "#E6D2B6", texture: "gravelly_sand", out_m: 4.0, up_m: 0.6),
+            dry: (colour: "#E6D2B6", texture: "sand_01", out_m: 25.0, up_m: 3.0),
+            fade: (out_m: 45.0, up_m: 6.0),
+        ),
+        "river": (
+            wet: (colour: "#513F29", texture: "brown_mud_03", out_m: 1.5, up_m: 0.4),
+            dry: (colour: "#8C6F45", texture: "ganges_river_pebbles", out_m: 5.0, up_m: 1.5),
+            fade: (out_m: 8.0, up_m: 2.5),
+        ),
+    },
+
+    // How far either side of a border two biomes' grounds mix, and the size of
+    // the wandering that keeps the mix from being a straight band.
+    biome_blends: (
+        half_width_m: 90.0,
+        wander_m: 60.0,
+        pairs: [
+            (between: ("shentzlia", "upper_shentz"), half_width_m: 80.0),
+        ],
+    ),
+
+    // Each biome's rock: its base and the accent of its strata.
+    rocks: {
+        "shentzlia": ("#927955", "#7C6954"),
+        "upper_shentz": ("#BFA991", "#E6D2B6"),
+        "yhlvyn_gorge": ("#7C6954", "#665741"),
+        "maphlia_piedmont": ("#928773", "#927955"),
+        "greenwood": ("#55534A", "#3F3C2F"),
+        "ptormyk_valley": ("#4B4D70", "#736F8A"),
+        "shentz_ptormia_belt": ("#55534A", "#4B4D70"),
+        "vin_vonelhyl": ("#83888E", "#404C53"),
+        "koloudian_desert": ("#665741", "#927955"),
+        "aphlora_lowlands": ("#3F3C2F", "#55534A"),
+        "yhlmahn": ("#1D2729", "#3F3C2F"),
+        "kamlor": ("#404C53", "#83888E"),
+        // Not in the art spec's list; its proposal for the newest biome.
+        "yhlgrym_valley": ("#55534A", "#928773"),
+    },
+)
