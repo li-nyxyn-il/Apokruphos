@@ -276,6 +276,31 @@ fn record_outcomes(
     }
 }
 
+/// The button that opens and closes the menu, and the box it takes up. It is
+/// drawn first of all there is in egui.
+fn dev_button(ctx: &egui::Context, menu: &mut DevMenu) -> egui::Rect {
+    // With nothing in focus, Tab would give it to the first thing drawn, this
+    // button, and from then on egui would keep every key from the game. Tab is
+    // the game's own until something in the menu has been clicked on.
+    ctx.memory_mut(|memory| {
+        if memory.focused().is_none() {
+            memory.move_focus(egui::FocusDirection::None);
+        }
+    });
+    let shown = egui::Area::new(egui::Id::new("dev_toggle"))
+        // Under the compass (or the strategy map's Parchment button) and above
+        // the F3 readout, which share the top right corner.
+        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-6.0, 84.0))
+        .show(ctx, |ui| {
+            let label = if menu.open { "DEV x" } else { "DEV" };
+            let button = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
+            if ui.add(button).clicked() {
+                menu.open = !menu.open;
+            }
+        });
+    shown.response.rect
+}
+
 fn dev_menu_ui(
     mut contexts: EguiContexts,
     mut menu: ResMut<DevMenu>,
@@ -289,18 +314,8 @@ fn dev_menu_ui(
     let mut rects = Vec::new();
     let in_title = mode.is_some_and(|m| matches!(m.get(), Mode::Title | Mode::Editor));
 
-    let button = egui::Area::new(egui::Id::new("dev_toggle"))
-        // Under the compass (or the strategy map's Parchment button) and above
-        // the F3 readout, which share the top right corner.
-        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-6.0, 84.0))
-        .show(&ctx, |ui| {
-            let label = if menu.open { "DEV x" } else { "DEV" };
-            let button = egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend);
-            if ui.add(button).clicked() {
-                menu.open = !menu.open;
-            }
-        });
-    rects.push(button.response.rect);
+    let button = dev_button(&ctx, menu);
+    rects.push(button);
 
     let mut commands: Vec<Command> = Vec::new();
     if menu.open {
@@ -389,4 +404,34 @@ fn menu_body(
 
 fn debug(out: &mut Vec<Command>, command: DebugCommand) {
     out.push(Command::Debug(command));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tab holds the view on a foe in a fight. egui gives its focus to the
+    /// first thing that will have it on Tab, and whatever has it takes every
+    /// key from the game: the player could not walk any more.
+    #[test]
+    fn tab_does_not_take_the_keys_from_the_game() {
+        let ctx = egui::Context::default();
+        let mut menu = DevMenu::default();
+        let press = |pressed| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [vec![], vec![press(true)], vec![press(false)], vec![]] {
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..default()
+            });
+            dev_button(&ctx, &mut menu);
+            ctx.end_pass().drop_without_applying_deltas();
+            assert!(!ctx.egui_wants_keyboard_input());
+        }
+    }
 }
