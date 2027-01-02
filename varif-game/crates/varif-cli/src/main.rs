@@ -32,8 +32,8 @@ mod commands;
 mod gen;
 mod placeholder;
 mod road_shapes;
-mod sim;
 mod survey_water;
+mod sim;
 mod town_ground;
 
 use commands::*;

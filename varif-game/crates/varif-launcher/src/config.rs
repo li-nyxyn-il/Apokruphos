@@ -149,18 +149,8 @@ mod tests {
             ("default data", "data", "data", "data/world"),
             ("blank falls back", "   ", "data", "data/world"),
             ("world subdir", "data/world", "data", "data/world"),
-            (
-                "custom folder",
-                "custom/dir",
-                "custom/dir",
-                "custom/dir/world",
-            ),
-            (
-                "direct ron file",
-                "mods/test.ron",
-                "mods/test.ron",
-                "mods/test.ron",
-            ),
+            ("custom folder", "custom/dir", "custom/dir", "custom/dir/world"),
+            ("direct ron file", "mods/test.ron", "mods/test.ron", "mods/test.ron"),
         ];
         for (name, input, expected_root, expected_world) in cases {
             let settings = LauncherSettings {

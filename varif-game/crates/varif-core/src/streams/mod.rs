@@ -36,9 +36,7 @@ use crate::rng::{derive, DOMAIN_GROUND};
 use crate::road_raster::RoadNet;
 use crate::space::{WorldCell, CHUNK_SIZE};
 use crate::stamp::APRON;
-use crate::water::{
-    edges, far_width, flood_where, inside, off_line, Banks, Near, BANK, SUB, WIDEN,
-};
+use crate::water::{edges, far_width, flood_where, inside, off_line, Banks, Near, BANK, SUB, WIDEN};
 
 mod laid;
 
@@ -55,7 +53,9 @@ pub(crate) const WAYS: [(i32, i32); 8] = [
 ];
 
 /// How wide a stream of each size is, in cells. Size 0 is no stream.
-pub(crate) const WIDTHS: [i32; 16] = [0, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
+pub(crate) const WIDTHS: [i32; 16] = [
+    0, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256,
+];
 
 /// A stream no wider than this is shallow all along. ASSUMPTION: 32 m.
 const WADED: i32 = 16;
@@ -561,10 +561,8 @@ impl Streams {
             // Reading from a slice leaves it at the start of the next part.
             let mut part = Vec::new();
             let limit = 8 * u64::from(grid.width) * u64::from(grid.height);
-            (ZlibDecoder::new(&mut rest)
-                .take(limit)
-                .read_to_end(&mut part))
-            .map_err(|_| bad("it is damaged"))?;
+            (ZlibDecoder::new(&mut rest).take(limit).read_to_end(&mut part))
+                .map_err(|_| bad("it is damaged"))?;
             parts.push(part.into_iter());
         }
         let short = || bad("it is cut short");

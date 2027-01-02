@@ -565,12 +565,7 @@ impl fmt::Display for StampProblem {
 /// `maps`, which must have the file's rivers and lakes on them
 /// ([`TownGrid::with_ground`]).
 pub fn towns_on_ground(file: &WorldFile, maps: &WorldMaps) -> Vec<TownGrid> {
-    let at = |cell| {
-        (
-            ground_height(file.start.seed, cell, maps),
-            maps.water.wet(cell, 0),
-        )
-    };
+    let at = |cell| (ground_height(file.start.seed, cell, maps), maps.water.wet(cell, 0));
     file.towns.iter().map(|town| town.with_ground(at)).collect()
 }
 

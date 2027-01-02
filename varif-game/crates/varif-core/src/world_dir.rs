@@ -110,8 +110,13 @@ pub fn read_world_dir(dir: &Path) -> io::Result<String> {
 /// The files of a world folder that the world editor writes: the regions,
 /// the places, the roads, the town grids, and the rivers and lakes. The other parts are written by
 /// hand or by other tools, and [`save_world_dir`] leaves them alone.
-pub const EDITED_WORLD_FILES: [&str; 5] =
-    ["regions.ron", "places.ron", "roads.ron", "towns.ron", WATER];
+pub const EDITED_WORLD_FILES: [&str; 5] = [
+    "regions.ron",
+    "places.ron",
+    "roads.ron",
+    "towns.ron",
+    WATER,
+];
 
 /// The text the world forms write for each of [`EDITED_WORLD_FILES`], without
 /// the comments at the top of the file, by file name. Joined with the other

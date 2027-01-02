@@ -60,7 +60,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::bubble::{Bubble, BubbleError, WorldGen};
 use crate::calendar::Date;
-use crate::chunk::{cell_walkable, cells_join, is_ford, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER};
+use crate::chunk::{
+    cell_walkable, cells_join, is_ford, Chunk, BLOCKED, CLIFF, ROAD, STAMP, WATER,
+};
 use crate::command::{Command, Event};
 use crate::encounter::{encounter_tables, EncounterTable};
 use crate::favor::Beyond;

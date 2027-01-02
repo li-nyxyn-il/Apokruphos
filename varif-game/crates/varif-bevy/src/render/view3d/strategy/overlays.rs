@@ -346,11 +346,7 @@ pub(super) fn spawn_road_ribbon(
         drawn.vis,
         StrategyRoadMesh,
     ));
-    let great = ground
-        .gen
-        .maps
-        .streams
-        .rivers(GREAT_RIVER, &ground.gen.maps);
+    let great = ground.gen.maps.streams.rivers(GREAT_RIVER, &ground.gen.maps);
     let great = great
         .into_iter()
         .map(|line| line.into_iter().map(world_cell_to_map).collect());

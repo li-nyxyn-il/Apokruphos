@@ -57,16 +57,20 @@ pub fn mesh_strategy_terrain(gen: &WorldGen, colours: &TerrainColours) -> Terrai
             let mid_x = (xs[i] + xs[i + 1]) as i32 / 2;
             let mid_y = (ys[j] + ys[j + 1]) as i32 / 2;
             let mid_cell = WorldCell::new(mid_x * CELLS_PER_MAP_CELL, mid_y * CELLS_PER_MAP_CELL);
-            let (colour, surface_id) =
-                if far_water(gen.seed, &gen.maps, mid_cell, STRATEGY_HEIGHT_LEVEL) {
-                    (colours.water, SURFACE_ID_WATER)
-                } else {
-                    let colour = colours.ground(
-                        biome_of(gen.seed, mid_cell, &gen.maps),
-                        overlay_of(gen.seed, mid_cell, &gen.maps),
-                    );
-                    (colour, SURFACE_ID_GROUND)
-                };
+            let (colour, surface_id) = if far_water(
+                gen.seed,
+                &gen.maps,
+                mid_cell,
+                STRATEGY_HEIGHT_LEVEL,
+            ) {
+                (colours.water, SURFACE_ID_WATER)
+            } else {
+                let colour = colours.ground(
+                    biome_of(gen.seed, mid_cell, &gen.maps),
+                    overlay_of(gen.seed, mid_cell, &gen.maps),
+                );
+                (colour, SURFACE_ID_GROUND)
+            };
             let base = mesh.positions.len() as u32;
             for corner in c {
                 mesh.positions.push(corner);

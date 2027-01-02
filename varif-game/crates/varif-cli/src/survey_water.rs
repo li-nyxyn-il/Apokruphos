@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use varif_core::{
-    parse_world_file, read_world_dir, survey_base, survey_water, Found, StrategicImage, WorldMaps,
-    STREAMS_FILE,
+    parse_world_file, read_world_dir, survey_base, survey_water, Found, StrategicImage,
+    WorldMaps, STREAMS_FILE,
 };
 
 use crate::road_shapes::STRATEGIC_IMAGE;
