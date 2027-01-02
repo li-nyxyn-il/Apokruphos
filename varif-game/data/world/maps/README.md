@@ -35,6 +35,15 @@ delta is already in it. After import, run `survey-water`,
 `valley_biome.py` and `check-data --strict` as below. Do not run
 `placeholder-maps`.
 
+Lake and river levels were raised to fit 1 Jan 2027 sculpt (Casimir).
+Atzch Lake stands at 2,343 m and the lake below the falls at 534 m.
+Each keeps its drawn shore. A basin is carved under each footprint:
+Atzch Lake has a 4 m shelf and is 48 m deep in the middle; the lake
+below the falls has a 3 m shelf and is 14 m deep in the middle. The
+Yhl'vyn falls from 2,342 m to 928 m at the lip, then to 534 m in the
+lake below the falls. The low road's gorge floor was re-derived to that
+river, from 1,907 m at the Atzhaim end to 1,091 m at the Yhlgrym end.
+
 ## Vertical scale: 40,000 feet
 
 Casimir asked that the highest point of the map stand at 40,000 feet.

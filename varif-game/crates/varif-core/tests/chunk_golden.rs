@@ -130,7 +130,8 @@ const PINNED: [u64; 7] = [
 /// Step 31 changed the first two: a road now leaves its gate straight out
 /// through the town's apron before it turns toward its shape. The canyon
 /// chunk moved with Iyve's temporary biome map v2, and again on 31 Dec 2026,
-/// when the road was wound through its gorge and the ranges rose round it.
+/// when the road was wound through its gorge and the ranges rose round it,
+/// and again when the gorge was raised to fit the 1 Jan 2027 sculpt.
 #[test]
 fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
     let maps = placeholder_maps();
@@ -154,7 +155,7 @@ fn pinned_road_chunks_give_the_same_bytes_on_every_target() {
 const PINNED_ROADS: [u64; 3] = [
     0xF8E0_D51B_3F12_E9F6,
     0x12E6_C3D9_F33F_F662,
-    0xA6B6_BAE6_E15B_573F,
+    0xB34A_C834_62B9_F607,
 ];
 
 /// Chunks with the slice towns stamped on them (step 31): the ones holding
