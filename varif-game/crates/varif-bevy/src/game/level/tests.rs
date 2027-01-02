@@ -360,6 +360,43 @@ fn a_fight_in_real_time_goes_on_round_the_player_until_it_is_paused() {
     assert_eq!(locked(&app), None);
 }
 
+/// Locking onto a foe and letting them go again, over and over, never stops
+/// the player who walks meanwhile, nor the fight, nor mouse look.
+#[test]
+fn the_player_walks_on_as_they_lock_onto_a_foe() {
+    use crate::render::view3d::look::PointerMode;
+    let mut app = fight_at_the_market(true);
+    app.update();
+    let at = |app: &App| {
+        let live = live(app);
+        live.bodies[&live.player.unwrap()].at
+    };
+    let mut locks = 0;
+    for n in 0..40 {
+        // To and fro, so as not to run into a stall.
+        let way = [KeyCode::KeyS, KeyCode::KeyW][n / 2 % 2];
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(way);
+        keys.press(KeyCode::Tab);
+        let began = at(&app);
+        for _ in 0..3 {
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear();
+        }
+        assert!(at(&app).distance(began) > 0, "stands still, press {n}");
+        let skirmish = app.world().resource::<Skirmish>();
+        assert!(!skirmish.paused);
+        locks += usize::from(skirmish.lock.is_some());
+        assert_eq!(*app.world().resource::<PointerMode>(), PointerMode::Look);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+    }
+    assert_eq!(locks, 20);
+}
+
 /// Shift gets the player over the ground twice as fast in a fight, and a
 /// little faster than walking once they are spent.
 #[test]
