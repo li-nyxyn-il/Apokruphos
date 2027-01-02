@@ -8,12 +8,13 @@
 // When `tex_layer > 0` (1-based index into the 2D texture arrays), the shader
 // computes floating-origin-anchored world-space UVs (horizontal on ground tops,
 // face-projected down cliffs and walls), builds a tangent frame from world
-// axes, and samples the palette-exact sRGB albedo (nearest), OpenGL +Y normal
-// (linear), and greyscale roughness (linear, clamped to >= 0.35), plus subtle
-// world-space macro variation. From 14 m to 45 m the sampled albedo blends
-// toward the surface's flat palette swatch and the tangent-space normal
-// toward (0, 0, 1), so mid-distance nearest-neighbour texels stop shimmering
-// while close-up ground stays sharp. When `tex_layer == 0` (or no textures
+// axes, and samples the sRGB albedo, OpenGL +Y normal and greyscale roughness
+// (clamped to >= 0.35), plus subtle world-space macro variation. Close up, a
+// texel is a flat palette colour with an edge about a canvas pixel wide; where a
+// pixel covers several texels it is their average, from the mipmaps, so that
+// the ground does not flicker as the view moves. From 14 m to 45 m the sampled
+// albedo blends toward the surface's flat palette swatch and the tangent-space
+// normal toward (0, 0, 1). When `tex_layer == 0` (or no textures
 // are active), it falls back to the flat palette swatch and world-anchored
 // ramp noise. Bevy's PBR lighting stays layered on top (D12/D19).
 
@@ -131,6 +132,11 @@ const GLITTER_BOOST: u32 = 8u;
 const CALM_NEAR_M: f32 = 14.0;
 const CALM_FAR_M: f32 = 45.0;
 const CALM_STRENGTH: f32 = 0.65;
+
+// How many canvas pixels wide the ground's textures are averaged over. At 1 a
+// texel's edge is as sharp as can be without stepping from pixel to pixel; more
+// is softer and flickers less. PLACEHOLDER.
+const TEXTURE_SOFTNESS: f32 = 1.5;
 
 // The rows of `finishes`, mirrored in surface.rs. The terrain's surface ids,
 // 1 to 8, are the first rows; its skirt, 9, is cliff.
@@ -266,15 +272,35 @@ fn macro_variation(world_pos: vec3<f32>) -> f32 {
     return (broad * 0.65 + mid * 0.35) * 2.0 - 1.0;
 }
 
+// Where to read a linear sampler for `uv` so that each texel is one colour up to
+// its edge, and the edge as wide as `ddx` and `ddy` reach. Where they reach over
+// a whole texel, it is `uv` itself.
+fn sharp_texels(uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>, side: f32) -> vec2<f32> {
+    let at = uv * side;
+    let pixel = clamp((abs(ddx) + abs(ddy)) * side, vec2<f32>(1e-4), vec2<f32>(1.0));
+    let edge = round(at);
+    return (edge + clamp((at - edge) / pixel, vec2<f32>(-0.5), vec2<f32>(0.5))) / side;
+}
+
 struct SurfaceFrame {
     uv: vec2<f32>,
+    // How far `uv` changes from one canvas pixel to the next, across and down.
+    ddx: vec2<f32>,
+    ddy: vec2<f32>,
     tangent: vec3<f32>,
     bitangent: vec3<f32>,
 }
 
 // World-space UVs anchored to floating-origin texels, plus an orthonormal
-// OpenGL-convention (+Y up) tangent frame derived from world axes.
-fn surface_frame(world_pos: vec3<f32>, normal: vec3<f32>, tile_size: f32) -> SurfaceFrame {
+// OpenGL-convention (+Y up) tangent frame derived from world axes. `across` and
+// `down` are how far `world_pos` moves from one canvas pixel to the next.
+fn surface_frame(
+    world_pos: vec3<f32>,
+    across: vec3<f32>,
+    down: vec3<f32>,
+    normal: vec3<f32>,
+    tile_size: f32,
+) -> SurfaceFrame {
     let tpm = max(surface.texels_per_metre, 1e-4);
     let origin_m = vec2<f32>(surface.origin_texels) / tpm;
     // Wrap origin offset by tile_size so f32 stays precise far from the world origin.
@@ -285,6 +311,8 @@ fn surface_frame(world_pos: vec3<f32>, normal: vec3<f32>, tile_size: f32) -> Sur
     if abs_n.y >= 0.5 {
         // Ground / horizontal-ish top face: tile across XZ.
         frame.uv = (world_pos.xz + origin_phase) / tile_size;
+        frame.ddx = across.xz / tile_size;
+        frame.ddy = down.xz / tile_size;
         let t_raw = vec3<f32>(1.0, 0.0, 0.0) - normal * normal.x;
         let t_len = length(t_raw);
         frame.tangent = select(vec3<f32>(1.0, 0.0, 0.0), t_raw / t_len, t_len > 1e-4);
@@ -300,10 +328,14 @@ fn surface_frame(world_pos: vec3<f32>, normal: vec3<f32>, tile_size: f32) -> Sur
             let sign_u = select(1.0, -1.0, normal.x >= 0.0);
             let u = sign_u * (world_pos.z + origin_phase.y) / tile_size;
             frame.uv = vec2<f32>(u, v);
+            frame.ddx = vec2<f32>(sign_u * across.z, -across.y) / tile_size;
+            frame.ddy = vec2<f32>(sign_u * down.z, -down.y) / tile_size;
         } else {
             let sign_u = select(-1.0, 1.0, normal.z >= 0.0);
             let u = sign_u * (world_pos.x + origin_phase.x) / tile_size;
             frame.uv = vec2<f32>(u, v);
+            frame.ddx = vec2<f32>(sign_u * across.x, -across.y) / tile_size;
+            frame.ddy = vec2<f32>(sign_u * down.x, -down.y) / tile_size;
         }
     }
     return frame;
@@ -499,6 +531,9 @@ fn pixel_base(in: VertexOutput, surf_flags: u32) -> vec3<f32> {
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    // Taken before any branch, where neighbouring pixels still run together.
+    let across = dpdx(in.world_position.xyz);
+    let down = dpdy(in.world_position.xyz);
 @if(VERTEX_COLORS)
     let raw_w = u32(round(in.color.w));
 @else
@@ -521,15 +556,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let layer = i32(layer_u);
         let tile_size = max(tile_size_for(layer_u), 0.1);
         let geom_n = normalize(select(-in.world_normal, in.world_normal, is_front));
-        frame = surface_frame(in.world_position.xyz, geom_n, tile_size);
+        frame = surface_frame(in.world_position.xyz, across, down, geom_n, tile_size);
 
-        base_rgb = textureSampleLevel(albedo_textures, albedo_sampler, frame.uv, layer, 0.0).rgb;
-        let n_tex = textureSampleLevel(normal_textures, normal_sampler, frame.uv, layer, 0.0).xyz;
+        let uv = frame.uv;
+        let ddx = frame.ddx * TEXTURE_SOFTNESS;
+        let ddy = frame.ddy * TEXTURE_SOFTNESS;
+        let side = f32(textureDimensions(albedo_textures).x);
+        let texel_uv = sharp_texels(uv, ddx, ddy, side);
+        base_rgb =
+            textureSampleGrad(albedo_textures, albedo_sampler, texel_uv, layer, ddx, ddy).rgb;
+        let n_tex = textureSampleGrad(normal_textures, normal_sampler, uv, layer, ddx, ddy).xyz;
         sampled_normal_ts = n_tex * 2.0 - vec3<f32>(1.0);
-        sampled_roughness = textureSampleLevel(roughness_textures, roughness_sampler, frame.uv, layer, 0.0).r;
+        sampled_roughness =
+            textureSampleGrad(roughness_textures, roughness_sampler, uv, layer, ddx, ddy).r;
 
-        // Mid-distance: fold nearest-neighbour texels into the flat swatch
-        // and flatten the normal so 640x360 ground stops shimmering.
+        // Mid-distance: fold the texture into the flat swatch and flatten the
+        // normal.
         let calm = distance_calm(in.world_position.xyz);
         if calm > 0.0 {
             let swatch = pixel_base(in, surf_flags & ~FLAG_GROUND_NOISE);

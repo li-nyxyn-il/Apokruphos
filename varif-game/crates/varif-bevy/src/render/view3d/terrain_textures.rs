@@ -2,9 +2,13 @@
 //!
 //! Each texture slug in `data/render/terrain_textures.ron` occupies one layer
 //! of three `texture_2d_array` GPU textures:
-//! - albedo (`Rgba8UnormSrgb`, nearest + repeat, no mipmaps)
-//! - OpenGL `+Y` normal (`Rgba8Unorm`, linear + repeat, no mipmaps)
-//! - greyscale roughness (`R8Unorm`, linear + repeat, no mipmaps)
+//! - albedo (`Rgba8UnormSrgb`)
+//! - OpenGL `+Y` normal (`Rgba8Unorm`)
+//! - greyscale roughness (`R8Unorm`)
+//!
+//! All three repeat and come with mipmaps, filtered along the view too: ground
+//! a pixel covers many texels of is their average, and does not flicker as the
+//! view moves. Close up, `surface.wesl` keeps the texels' edges sharp.
 //!
 //! Displacement maps (`*_disp_128.png`) stay as source art on disk and are not
 //! embedded or bound at runtime.
@@ -16,7 +20,9 @@ use bevy::image::{
 };
 use bevy::prelude::*;
 use bevy::render::extract_resource::ExtractResource;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::{
+    Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+};
 use varif_core::{
     parse_terrain_textures, BiomeTable, SurfaceKind, TerrainTextures, TERRAIN_TEXTURE_SIDE,
 };
@@ -30,6 +36,10 @@ pub const TILE_SIZE_ROWS: usize = MAX_TEXTURE_SLOTS / 4;
 /// The terrain texture mapping file, built in so desktop and web read the same data.
 pub const TERRAIN_TEXTURES_RON: &str =
     include_str!("../../../../../data/render/terrain_textures.ron");
+
+/// How many samples along the view a texture seen edge on may take. Ground seen
+/// from eye height is squeezed about tenfold 15 m off. PLACEHOLDER.
+const ANISOTROPY: u16 = 8;
 
 type EmbeddedTexture = (&'static str, &'static [u8], &'static [u8], &'static [u8]);
 
@@ -46,11 +56,11 @@ pub fn bundled_terrain_textures() -> TerrainTextures {
 #[derive(Resource, ExtractResource, Clone, Debug)]
 #[extract_app(bevy::render::RenderApp)]
 pub struct SurfaceTexturesGpu {
-    /// `128 × 128 × N` `Rgba8UnormSrgb` albedo array (nearest, repeat, no mipmaps).
+    /// `128 × 128 × N` `Rgba8UnormSrgb` albedo array.
     pub albedo: Handle<Image>,
-    /// `128 × 128 × N` `Rgba8Unorm` OpenGL `+Y` normal array (linear, repeat, no mipmaps).
+    /// `128 × 128 × N` `Rgba8Unorm` OpenGL `+Y` normal array.
     pub normal: Handle<Image>,
-    /// `128 × 128 × N` `R8Unorm` greyscale roughness array (linear, repeat, no mipmaps).
+    /// `128 × 128 × N` `R8Unorm` greyscale roughness array.
     pub roughness: Handle<Image>,
     /// Per-layer tile size in metres, packed 4 per `Vec4`.
     pub tile_sizes: [Vec4; TILE_SIZE_ROWS],
@@ -67,28 +77,20 @@ impl SurfaceTexturesGpu {
     pub fn fallback(images: &mut Assets<Image>) -> Self {
         let albedo = build_array_image(
             1,
-            1,
             2,
             TextureFormat::Rgba8UnormSrgb,
-            vec![255; 8],
-            repeat_sampler(ImageFilterMode::Nearest),
+            &[255; 8],
+            repeat_sampler(),
         );
         let normal = build_array_image(
             1,
-            1,
             2,
             TextureFormat::Rgba8Unorm,
-            vec![128, 128, 255, 255, 128, 128, 255, 255],
-            repeat_sampler(ImageFilterMode::Linear),
+            &[128, 128, 255, 255, 128, 128, 255, 255],
+            repeat_sampler(),
         );
-        let roughness = build_array_image(
-            1,
-            1,
-            2,
-            TextureFormat::R8Unorm,
-            vec![255, 255],
-            repeat_sampler(ImageFilterMode::Linear),
-        );
+        let roughness =
+            build_array_image(1, 2, TextureFormat::R8Unorm, &[255, 255], repeat_sampler());
         Self {
             albedo: images.add(albedo),
             normal: images.add(normal),
@@ -160,27 +162,24 @@ pub fn build_textures_gpu(
 
     let albedo = build_array_image(
         side,
-        side,
         gpu_layers as u32,
         TextureFormat::Rgba8UnormSrgb,
-        albedo_data,
-        repeat_sampler(ImageFilterMode::Nearest),
+        &albedo_data,
+        repeat_sampler(),
     );
     let normal = build_array_image(
         side,
-        side,
         gpu_layers as u32,
         TextureFormat::Rgba8Unorm,
-        normal_data,
-        repeat_sampler(ImageFilterMode::Linear),
+        &normal_data,
+        repeat_sampler(),
     );
     let roughness = build_array_image(
         side,
-        side,
         gpu_layers as u32,
         TextureFormat::R8Unorm,
-        roughness_data,
-        repeat_sampler(ImageFilterMode::Linear),
+        &roughness_data,
+        repeat_sampler(),
     );
 
     SurfaceTexturesGpu {
@@ -201,42 +200,97 @@ pub(crate) fn init_textures_gpu(mut commands: Commands, mut images: ResMut<Asset
     commands.insert_resource(gpu);
 }
 
-fn repeat_sampler(filter: ImageFilterMode) -> ImageSampler {
+fn repeat_sampler() -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         address_mode_w: ImageAddressMode::ClampToEdge,
-        mag_filter: filter,
-        min_filter: filter,
-        mipmap_filter: ImageFilterMode::Nearest,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        anisotropy_clamp: ANISOTROPY,
         ..default()
     })
 }
 
+/// An array of `layers` square textures of `side`, a power of two, from their
+/// full-size texels in `data`, with all their mipmaps.
 fn build_array_image(
-    width: u32,
-    height: u32,
+    side: u32,
     layers: u32,
     format: TextureFormat,
-    data: Vec<u8>,
+    data: &[u8],
     sampler: ImageSampler,
 ) -> Image {
-    let mut image = Image::new(
+    let channels = data.len() / (side * side * layers) as usize;
+    let mut image = Image::new_uninit(
         Extent3d {
-            width,
-            height: height * layers,
-            depth_or_array_layers: 1,
+            width: side,
+            height: side,
+            depth_or_array_layers: layers,
         },
         TextureDimension::D2,
-        data,
         format,
         RenderAssetUsages::RENDER_WORLD,
     );
-    image
-        .reinterpret_stacked_2d_as_array(layers)
-        .expect("stacked 2D image reinterprets as 2D texture array");
+    image.texture_descriptor.mip_level_count = side.ilog2() + 1;
+    image.data = Some(with_mips(data, side as usize, channels, format.is_srgb()));
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
     image.sampler = sampler;
     image
+}
+
+/// Every layer of `data` followed by its mipmaps, each texel the average of the
+/// four it stands for. Colours (`srgb`) are averaged as light.
+fn with_mips(data: &[u8], side: usize, channels: usize, srgb: bool) -> Vec<u8> {
+    // Alpha is never a colour.
+    let is_colour = |i: usize| srgb && i % channels < 3;
+    let mut out = Vec::with_capacity(data.len() * 4 / 3 + data.len() / side);
+    for layer in data.chunks_exact(side * side * channels) {
+        out.extend_from_slice(layer);
+        let mut level: Vec<f32> = layer
+            .iter()
+            .enumerate()
+            .map(|(i, &byte)| {
+                let value = f32::from(byte) / 255.0;
+                if is_colour(i) {
+                    Srgba::gamma_function(value)
+                } else {
+                    value
+                }
+            })
+            .collect();
+        let mut wide = side;
+        while wide > 1 {
+            let half = wide / 2;
+            let at = |x: usize, y: usize, c: usize| level[(y * wide + x) * channels + c];
+            let mut next = Vec::with_capacity(half * half * channels);
+            for y in 0..half {
+                for x in 0..half {
+                    for c in 0..channels {
+                        let (x, y) = (2 * x, 2 * y);
+                        let sum =
+                            at(x, y, c) + at(x + 1, y, c) + at(x, y + 1, c) + at(x + 1, y + 1, c);
+                        next.push(sum / 4.0);
+                    }
+                }
+            }
+            out.extend(next.iter().enumerate().map(|(i, &value)| {
+                let value = if is_colour(i) {
+                    Srgba::gamma_function_inverse(value)
+                } else {
+                    value
+                };
+                (value * 255.0).round() as u8
+            }));
+            level = next;
+            wide = half;
+        }
+    }
+    out
 }
 
 fn decode_png(bytes: &[u8], is_srgb: bool, expected_side: u32) -> Image {
@@ -402,15 +456,17 @@ mod tests {
         assert_eq!(albedo.texture_descriptor.size.width, 128);
         assert_eq!(albedo.texture_descriptor.size.height, 128);
         assert_eq!(albedo.texture_descriptor.size.depth_or_array_layers, 37);
-        assert_eq!(albedo.texture_descriptor.mip_level_count, 1);
+        assert_eq!(albedo.texture_descriptor.mip_level_count, 8);
         assert_eq!(
             albedo.texture_descriptor.format,
             TextureFormat::Rgba8UnormSrgb
         );
         match &albedo.sampler {
             ImageSampler::Descriptor(desc) => {
-                assert_eq!(desc.mag_filter, ImageFilterMode::Nearest);
-                assert_eq!(desc.min_filter, ImageFilterMode::Nearest);
+                assert_eq!(desc.mag_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.min_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.anisotropy_clamp, ANISOTROPY);
                 assert_eq!(desc.address_mode_u, ImageAddressMode::Repeat);
                 assert_eq!(desc.address_mode_v, ImageAddressMode::Repeat);
             }
@@ -419,12 +475,14 @@ mod tests {
 
         let normal = images.get(&gpu.normal).unwrap();
         assert_eq!(normal.texture_descriptor.size.depth_or_array_layers, 37);
-        assert_eq!(normal.texture_descriptor.mip_level_count, 1);
+        assert_eq!(normal.texture_descriptor.mip_level_count, 8);
         assert_eq!(normal.texture_descriptor.format, TextureFormat::Rgba8Unorm);
         match &normal.sampler {
             ImageSampler::Descriptor(desc) => {
                 assert_eq!(desc.mag_filter, ImageFilterMode::Linear);
                 assert_eq!(desc.min_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.anisotropy_clamp, ANISOTROPY);
                 assert_eq!(desc.address_mode_u, ImageAddressMode::Repeat);
                 assert_eq!(desc.address_mode_v, ImageAddressMode::Repeat);
             }
@@ -433,17 +491,44 @@ mod tests {
 
         let roughness = images.get(&gpu.roughness).unwrap();
         assert_eq!(roughness.texture_descriptor.size.depth_or_array_layers, 37);
-        assert_eq!(roughness.texture_descriptor.mip_level_count, 1);
+        assert_eq!(roughness.texture_descriptor.mip_level_count, 8);
         assert_eq!(roughness.texture_descriptor.format, TextureFormat::R8Unorm);
         match &roughness.sampler {
             ImageSampler::Descriptor(desc) => {
                 assert_eq!(desc.mag_filter, ImageFilterMode::Linear);
                 assert_eq!(desc.min_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.mipmap_filter, ImageFilterMode::Linear);
+                assert_eq!(desc.anisotropy_clamp, ANISOTROPY);
                 assert_eq!(desc.address_mode_u, ImageAddressMode::Repeat);
                 assert_eq!(desc.address_mode_v, ImageAddressMode::Repeat);
             }
             other => panic!("expected explicit descriptor sampler, got {other:?}"),
         }
+    }
+
+    /// Ground too far off for its texels to be told apart is their average, so
+    /// that it does not flicker as the view moves. Each layer comes whole, its
+    /// full size first and unchanged.
+    #[test]
+    fn each_smaller_size_is_the_average_of_the_one_before() {
+        // Two layers of 2 x 2: a black and white check, and plain grey.
+        let check = [[0, 0, 0, 255], [255; 4], [255; 4], [0, 0, 0, 255]].concat();
+        let grey = [[90, 90, 90, 255]; 4].concat();
+        let base = [check.clone(), grey.clone()].concat();
+        // Half the light of white is 188 in sRGB, and 128 where the numbers are
+        // not colours.
+        for (srgb, half) in [(true, 188), (false, 128)] {
+            let all = with_mips(&base, 2, 4, srgb);
+            assert_eq!(all.len(), 2 * 5 * 4);
+            assert_eq!(all[..16], check);
+            assert_eq!(all[16..20], [half, half, half, 255]);
+            assert_eq!(all[20..36], grey);
+            assert_eq!(all[36..], [90, 90, 90, 255]);
+        }
+        assert_eq!(
+            with_mips(&[10, 20, 30, 40], 2, 1, false),
+            [10, 20, 30, 40, 25]
+        );
     }
 
     /// The swapped withered-grass albedo is the despeckled 4-colour map.
